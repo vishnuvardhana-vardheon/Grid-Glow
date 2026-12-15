@@ -11,6 +11,7 @@ plugins {
 val hasFirebaseConfig = file("google-services.json").exists()
 if (hasFirebaseConfig) {
     apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
 }
 
 // Values come from (in order): environment variables, keystore.properties, defaults.
@@ -47,6 +48,10 @@ android {
         versionName = versionNameValue
 
         buildConfigField("boolean", "FIREBASE_CONFIGURED", hasFirebaseConfig.toString())
+        val pgsId = cfg("PLAY_GAMES_APP_ID")
+        buildConfigField("boolean", "PLAY_GAMES_ENABLED", pgsId.isNotEmpty().toString())
+        resValue("string", "game_services_project_id", if (pgsId.isNotEmpty()) pgsId else "0")
+        androidResources.localeFilters += listOf("en", "hi", "te")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"${cfg("PRIVACY_POLICY_URL", "https://github.com/vishnuvardhana-vardheon/Grid-Glow/blob/main/PRIVACY.md")}\"")
     }
 
@@ -96,7 +101,7 @@ android {
 }
 
 kotlin {
-    jvmToolchain(17)
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
 if (!hasReleaseKey) {
@@ -130,6 +135,13 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
     implementation("com.google.firebase:firebase-analytics")
+    implementation("com.google.firebase:firebase-config")
+    implementation("com.google.firebase:firebase-crashlytics")
+
+    // Play Billing (coins, remove ads), Play Games, background reminders
+    implementation("com.android.billingclient:billing-ktx:7.1.1")
+    implementation("com.google.android.gms:play-services-games-v2:21.0.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.2")
 
     // Google sign-in via Credential Manager
     implementation("androidx.credentials:credentials:1.5.0")
@@ -140,4 +152,5 @@ dependencies {
     implementation("com.google.android.play:review-ktx:2.0.2")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

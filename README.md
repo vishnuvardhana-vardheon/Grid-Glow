@@ -1,3 +1,125 @@
 # Grid Glow
 
-A neon block-puzzle game for Android (Kotlin). Work in progress.
+A neon block-puzzle game for Android, written in Kotlin with Jetpack Compose and a custom real-time renderer.
+
+Drag pieces onto an 8×8 board, fill rows and columns to clear them, and chain clears into combos.
+
+## Features
+
+**Gameplay**
+- 4 modes: **Classic** (endless), **Blitz** (120 s, clears add time), **Daily Challenge** (same seeded pieces for everyone), **Adventure** (100 levels with target scores, move limits, obstacles and 1 to 3 stars)
+- **Weekly Cup**: best Blitz score of the week, with its own leaderboard
+- Combo system, multi-line bonuses, perfect-clear bonus
+- Power-ups: **Bomb** (blast 3×3), **Rotate** (turn a piece), **Shuffle** (new tray). Earned in play, bought with coins
+- Smart piece generator: difficulty rises with score, and at least one piece always fits when any could
+- Second chance (revive) via rewarded ad or coins, once per game
+- Auto-save and resume for Classic and Blitz
+- First-run tutorial, 17 achievements, lifetime stats
+
+**Graphics and motion**
+- Custom renderer: glossy bevelled "3D" blocks with glow, cached as bitmaps for 60 fps
+- Whole board tilts in 3D with the phone's gravity sensor (toggle in settings), and flips in when a game starts
+- Cleared blocks spin out in 3D, staggered from the centre, with particle bursts, shockwave rings, screen shake and flashes
+- Drag preview with snap ghost and glowing highlight of the lines about to clear
+- Animated nebula and parallax starfield background, 6 colour themes
+
+**Sound design**
+- Every sound is synthesised on device: no audio files
+- Line-clear chimes climb a pentatonic scale as the combo grows
+- Generative ambient music (pads, pluck arpeggio, soft kick, echo) whose intensity reacts to your combo
+- Haptic patterns for pick-up, place, clear (scaled by lines) and bombs
+
+**Retention**
+- 7-day login reward calendar (day 7 jackpot) with optional ad to double
+- Daily Challenge streaks, a gentle 7 pm reminder notification only if you haven't played that day
+- In-app review prompt once players are engaged
+
+**Monetisation**
+- **Coins**: earned from games, achievements, daily rewards and rewarded ads. Spent on themes, power-ups and revives
+- **AdMob**: banner on menus only (never over the board), interstitial at most every 3 games with a 150 s cooldown and never in a player's first 3 games, opt-in rewarded ads
+- **Google Play Billing**: 3 coin packs, a one-time Starter Bundle and Remove Ads
+- All prices and rewards tunable from **Firebase Remote Config** without an update
+
+**Platform**
+- Google sign-in (Credential Manager) with Firebase Auth, Firestore leaderboards (Classic, Blitz, Today, Weekly Cup, Adventure stars), cloud save
+- Optional Google Play Games Services v2 achievements and leaderboards
+- Firebase Analytics and Crashlytics
+- Google UMP consent (GDPR / US states) with in-app privacy options
+- In-app account deletion (Play policy)
+- English, Hindi and Telugu
+- Edge-to-edge, splash screen, adaptive and themed icon, target SDK 36
+
+The app builds and runs without any of the cloud configuration below: it then uses Google's test ad IDs and plays offline.
+
+## Building
+
+CI builds automatically. Every push to `main` runs `.github/workflows/android.yml`, which runs the unit tests and produces:
+- `GridGlow-vN.apk`: install directly on a phone
+- `GridGlow-vN.aab`: upload to Play Console
+
+Download them from the workflow run's **Artifacts** section. The version code is the run number, so every build can be uploaded to Play.
+
+Locally (JDK 17 + Android SDK 36):
+
+```bash
+./gradlew testDebugUnitTest assembleDebug        # debug APK
+./gradlew assembleRelease bundleRelease           # release APK + AAB (needs signing env vars)
+```
+
+## Setup checklist
+
+Add these under **GitHub → Settings → Secrets and variables → Actions**.
+
+| Secret | What it is |
+|---|---|
+| `KEYSTORE_BASE64` | Upload keystore, base64-encoded |
+| `KEYSTORE_PASSWORD` | Keystore password |
+| `KEY_ALIAS` | `upload` |
+| `KEY_PASSWORD` | Key password (same as keystore password) |
+| `GOOGLE_SERVICES_JSON` | Full contents of `google-services.json` from Firebase |
+| `ADMOB_APP_ID` | `ca-app-pub-XXXX~YYYY` |
+| `ADMOB_BANNER_ID` | Banner ad unit ID |
+| `ADMOB_INTERSTITIAL_ID` | Interstitial ad unit ID |
+| `ADMOB_REWARDED_ID` | Rewarded ad unit ID |
+| `PLAY_GAMES_APP_ID` | Optional: Play Games Services project ID (numbers only) |
+
+Optional repository **variable** `PRIVACY_POLICY_URL` (defaults to `PRIVACY.md` in this repo).
+
+### Firebase
+1. Create a Firebase project and add an Android app with package `com.vardheon.gridglow`.
+2. Add the SHA-1 and SHA-256 of your **upload key** and of the **Play app signing key** (Play Console → Test and release → App integrity).
+3. Enable **Authentication → Google**, **Firestore**, **Remote Config**, **Crashlytics**.
+4. Download `google-services.json` and paste its contents into the `GOOGLE_SERVICES_JSON` secret.
+5. Deploy `firestore.rules`: paste into Firestore → Rules, or run `firebase deploy --only firestore:rules`.
+
+### Play Console in-app products
+Create these one-time products (IDs must match):
+
+| Product ID | Contents | Suggested price (INR) |
+|---|---|---|
+| `coins_small` | 500 coins | ₹19 |
+| `coins_medium` | 1,500 coins + 2 bombs | ₹49 |
+| `coins_large` | 5,000 coins + 6 bombs | ₹129 |
+| `starter_bundle` | 1,200 coins + 3 bombs, once | ₹29 |
+| `remove_ads` | Removes banner and interstitial ads | ₹99 |
+
+Coin packs are consumed after granting; Starter Bundle and Remove Ads are permanent and restored on reinstall.
+
+### Remote Config keys (all optional)
+`interstitial_every_games`, `interstitial_cooldown_sec`, `reward_ad_coins`, `price_bomb`, `price_rotate`, `price_shuffle`, `price_revive`, `price_theme_<id>` (aurora, sunset, candy, emerald, frost), `login_day_1` … `login_day_7`, `achievement_coins`, `max_game_coins`.
+
+### Play Games Services (optional)
+Create achievements and leaderboards in Play Console, export **games-ids.xml** (Get resources), and save it as `app/src/main/res/values/games-ids.xml`. Names the game looks for: `achievement_first_clear`, `achievement_combo3`, … (the IDs in `Achievements.kt`) and `leaderboard_classic`, `leaderboard_blitz`, `leaderboard_adventure_stars`.
+
+## Project layout
+
+```
+app/src/main/java/com/vardheon/gridglow/
+  game/     GameEngine (rules, scoring, generator, levels), Shapes
+  render/   GameView (renderer, input, motion), BlockPainter, Effects, Themes
+  audio/    SoundEngine (synth SFX + generative music), Haptics
+  ui/       Compose screens: Home, Game, Levels, Shop, Leaderboard, Achievements, Settings
+  ads/      AdMob + UMP consent
+  data/     Prefs, Economy, Billing, Achievements, Reminders
+  online/   Firebase auth/leaderboards/cloud save, Remote Config, Analytics, Play Games
+```

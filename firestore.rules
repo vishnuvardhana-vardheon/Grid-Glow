@@ -1,0 +1,27 @@
+rules_version = '2';
+// Deploy with: firebase deploy --only firestore:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Leaderboards: anyone can read; a signed-in user may only write their own
+    // entry, with a sane score that only goes up.
+    match /leaderboards/{board}/scores/{uid} {
+      allow read: if true;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'score', 'photo', 'ts'])
+        && request.resource.data.score is int
+        && request.resource.data.score >= 0
+        && request.resource.data.score < 5000000
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 24
+        && (resource == null || request.resource.data.score > resource.data.score);
+    }
+
+    // Cloud save: private to each player.
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
