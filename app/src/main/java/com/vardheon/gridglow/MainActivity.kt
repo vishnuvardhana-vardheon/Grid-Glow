@@ -33,6 +33,7 @@ import com.vardheon.gridglow.ui.GridGlowTheme
 import com.vardheon.gridglow.ui.HomeScreen
 import com.vardheon.gridglow.ui.LeaderboardScreen
 import com.vardheon.gridglow.ui.LevelsScreen
+import com.vardheon.gridglow.ui.LoginScreen
 import com.vardheon.gridglow.ui.Palette
 import com.vardheon.gridglow.ui.SettingsScreen
 import com.vardheon.gridglow.ui.ShopScreen
@@ -40,6 +41,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 sealed interface Route {
+    data object Login : Route
     data object Home : Route
     data class Game(val mode: GameMode, val level: Int, val resume: Boolean, val nonce: Long = System.nanoTime()) : Route
     data object Levels : Route
@@ -77,14 +79,16 @@ class MainActivity : ComponentActivity() {
                 var themeId by remember { mutableStateOf(app.prefs.themeId) }
                 val theme = Themes.byId(themeId)
                 val p = Palette.from(theme)
-                var route by remember { mutableStateOf<Route>(Route.Home) }
+                val needsLogin = app.online.profile() == null && !app.prefs.guestChosen
+                var route by remember { mutableStateOf<Route>(if (needsLogin) Route.Login else Route.Home) }
                 var homeRefresh by remember { mutableIntStateOf(0) }
                 fun go(r: Route) { route = r; if (r == Route.Home) { homeRefresh++; maybeAskExtras() } }
 
-                BackHandler(enabled = route != Route.Home && route !is Route.Game) { go(Route.Home) }
+                BackHandler(enabled = route != Route.Home && route != Route.Login && route !is Route.Game) { go(Route.Home) }
 
                 AnimatedContent(route, transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.96f)) togetherWith fadeOut() }, label = "nav") { r ->
                     when (r) {
+                        Route.Login -> LoginScreen(p, theme) { go(Route.Home) }
                         Route.Home -> HomeScreen(p, theme, homeRefresh,
                             onPlay = { mode, resume -> go(Route.Game(mode, 0, resume)) },
                             onLevels = { go(Route.Levels) },
@@ -101,7 +105,7 @@ class MainActivity : ComponentActivity() {
                         Route.Leaderboard -> LeaderboardScreen(p) { go(Route.Home) }
                         Route.Shop -> ShopScreen(p, { go(Route.Home) }) { themeId = it }
                         Route.Achievements -> AchievementsScreen(p) { go(Route.Home) }
-                        Route.Settings -> SettingsScreen(p, { go(Route.Home) }) {
+                        Route.Settings -> SettingsScreen(p, { go(Route.Home) }, onSignedOut = { app.prefs.guestChosen = false; go(Route.Login) }) {
                             app.prefs.tutorialSeen = false; go(Route.Game(GameMode.CLASSIC, 0, false))
                         }
                     }

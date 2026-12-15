@@ -16,14 +16,33 @@ Drag pieces onto an 8×8 board, fill rows and columns to clear them, and chain c
 - Auto-save and resume for Classic and Blitz
 - First-run tutorial, 17 achievements, lifetime stats
 
+**First launch**
+- Animated sign-in screen: a 3D block cube assembles and tumbles. **Continue with Google** (Firebase Auth), or **Play as guest** (kept so Play reviewers and offline players can always get in)
+
+**Progression (v2)**
+- **Undo** and **Hint** power-ups. The hint uses a solver that ranks moves by line clears, edge contact and holes left. New players get free auto-hints after 12 s idle
+- **Daily missions**: 3 per day (easy, medium, hard) with coin rewards and a bonus chest
+- **Lucky Wheel**: a free spin daily plus up to 3 ad spins, with weighted prizes and a jackpot
+- **Player XP and levels** with coin rewards, plus a power-up bundle every 5 levels
+- Mid-game **NEW BEST** celebration with confetti
+- Magnetic snapping, so near-miss drops still land
+
 **Graphics and motion**
+- New visual identity: rounded game fonts (Baloo 2, Baloo Tammudu 2 for Telugu, Fredoka for display), 3D "candy" buttons that sink on press with a glint sweep, glass cards, springy staggered entrances
+- GPU aurora shader background (AGSL, Android 13+) with fallback gradients
+- Cleared blocks swell, then shatter into tumbling glossy shards, with light beams racing along the cleared lines
+- Slow-motion and a camera zoom punch on 3+ line clears, combo fire along the board edge, and score orbs that arc into the HUD
+- Shimmer sweeps across placed blocks, lines one block from complete glow softly, and the board crumbles block by block at game over
 - Custom renderer: glossy bevelled "3D" blocks with glow, cached as bitmaps for 60 fps
 - Whole board tilts in 3D with the phone's gravity sensor (toggle in settings), and flips in when a game starts
 - Cleared blocks spin out in 3D, staggered from the centre, with particle bursts, shockwave rings, screen shake and flashes
 - Drag preview with snap ghost and glowing highlight of the lines about to clear
 - Animated nebula and parallax starfield background, 6 colour themes
 
-**Sound design**
+**Sound design (v2)**
+- Stereo-panned effects: a block's sound comes from where it landed on the board
+- Layered clears: a pentatonic chime that climbs with the combo, glass shatter, bass hit and whoosh
+- Two adaptive music moods, calm menu and driving game: bass line, hats, sidechain-ducked pads, ping-pong delay, and a filter that opens with your combo
 - Every sound is synthesised on device: no audio files
 - Line-clear chimes climb a pentatonic scale as the combo grows
 - Generative ambient music (pads, pluck arpeggio, soft kick, echo) whose intensity reacts to your combo

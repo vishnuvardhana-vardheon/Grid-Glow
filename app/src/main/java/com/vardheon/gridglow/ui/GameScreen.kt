@@ -1,15 +1,24 @@
 package com.vardheon.gridglow.ui
 
 import android.app.Activity
+import android.graphics.Typeface
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -36,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,18 +55,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.vardheon.gridglow.GridGlowApp
 import com.vardheon.gridglow.R
+import com.vardheon.gridglow.audio.MusicMood
 import com.vardheon.gridglow.audio.Sfx
 import com.vardheon.gridglow.data.Economy
 import com.vardheon.gridglow.game.GameEngine
@@ -85,6 +101,7 @@ fun GameScreen(
     val prefs = app.prefs
     val ctx = LocalContext.current
     val activity = ctx as Activity
+    val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
     var toast by remember { mutableStateOf<String?>(null) }
     var view by remember { mutableStateOf<GameView?>(null) }
@@ -97,15 +114,20 @@ fun GameScreen(
     var result by remember { mutableStateOf<GameResult?>(null) }
     var armed by remember { mutableStateOf(GameView.Armed.NONE) }
     var rewardedReady by remember { mutableStateOf(app.ads.rewardedReady) }
-    var lastCombo by remember { mutableIntStateOf(0) }
+    var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val startBest = remember { when (engine.mode) { GameMode.DAILY -> prefs.dailyBest; GameMode.ADVENTURE -> 0; else -> prefs.best(engine.mode) } }
+    var bestCelebrated by remember { mutableStateOf(startBest == 0) }
+    val freeHints = prefs.gamesPlayed < 5
 
     DisposableEffect(Unit) {
         app.ads.onRewardedReadyChanged = { rewardedReady = it }
-        onDispose { app.ads.onRewardedReadyChanged = null }
+        app.sound.mood = MusicMood.GAME
+        onDispose { app.ads.onRewardedReadyChanged = null; app.sound.mood = MusicMood.MENU }
     }
 
     fun finishGame(timeUp: Boolean) {
         result = controller.finish(engine, timeUp)
+        if (result?.newBest == true || (result?.won == true && engine.mode == GameMode.ADVENTURE)) view?.celebrate("", confetti = true)
         overlay = Overlay.RESULT
         tick++
     }
@@ -118,20 +140,26 @@ fun GameScreen(
     val listener = remember {
         object : GameView.Listener {
             override fun onPickup() { app.sound.play(Sfx.PICK); app.haptics.tick() }
-            override fun onPlaced(result: PlaceResult) {
-                controller.onPlaced(engine, result)
-                lastCombo = result.combo
+            override fun onPlaced(result: PlaceResult, panOf: (Int) -> Float) {
+                val pan = panOf(result.placed.map { it.c }.average().toInt())
+                controller.onPlaced(engine, result, pan)
                 tick++
+                if (!bestCelebrated && engine.mode != GameMode.ADVENTURE && engine.score > startBest) {
+                    bestCelebrated = true
+                    view?.celebrate(ctx.getString(R.string.new_best).uppercase(), confetti = true)
+                    app.sound.play(Sfx.NEW_BEST)
+                }
                 if (engine.mode == GameMode.ADVENTURE) {
-                    if (engine.isLevelWon()) scope.launch { view?.celebrate(ctx.getString(R.string.level_complete)); delay(900); finishGame(false) }
+                    if (engine.isLevelWon()) scope.launch { view?.celebrate(ctx.getString(R.string.level_complete)); delay(1000); finishGame(false) }
                     else if (engine.isOutOfMoves()) scope.launch { delay(500); onEnd(false) }
                 }
             }
             override fun onInvalidDrop() { app.sound.play(Sfx.INVALID); app.haptics.error() }
             override fun onBomb(cleared: Int) { controller.onBomb(engine); armed = GameView.Armed.NONE; tick++ }
-            override fun onRotated() { app.sound.play(Sfx.ROTATE); controller.syncPowers(engine); armed = GameView.Armed.NONE; tick++ }
+            override fun onRotated() { app.sound.play(Sfx.ROTATE); controller.syncPowers(engine); controller.powerUsed(); armed = GameView.Armed.NONE; tick++ }
             override fun onStateChanged() { tick++ }
             override fun onGameOver() { onEnd(engine.isTimeUp()) }
+            override fun onInteraction() { lastInteraction = System.currentTimeMillis() }
             override fun onTick() {
                 tick++
                 if (engine.timeLeft in 0.5f..10.5f) app.sound.play(Sfx.TICK, 0.6f, 1f + (10 - engine.timeLeft) * 0.03f)
@@ -139,7 +167,18 @@ fun GameScreen(
         }
     }
 
-    // Pause on background, save progress.
+    // Auto-hint for new players after 12s idle.
+    LaunchedEffect(overlay, freeHints) {
+        if (!freeHints) return@LaunchedEffect
+        while (true) {
+            delay(1000)
+            if (overlay == Overlay.NONE && System.currentTimeMillis() - lastInteraction > 12_000) {
+                view?.showHint(engine.bestMove()); app.sound.play(Sfx.HINT, 0.5f)
+                lastInteraction = System.currentTimeMillis()
+            }
+        }
+    }
+
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, ev ->
@@ -160,8 +199,7 @@ fun GameScreen(
 
     NeonBackground(p) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            tick.let { } // recompose on game changes
-            Hud(engine, p, tick, lastCombo) { click(); overlay = Overlay.PAUSE }
+            Hud(engine, p, tick) { click(); overlay = Overlay.PAUSE }
             AndroidView(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 factory = { c ->
@@ -169,15 +207,21 @@ fun GameScreen(
                         this.theme = theme
                         this.tiltEnabled = prefs.tilt3d
                         this.hapticsEnabled = prefs.haptics
+                        ResourcesCompat.getFont(c, R.font.fredoka)?.let { base ->
+                            this.typeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(base, 700, false) else Typeface.create(base, Typeface.BOLD)
+                        }
+                        this.scoreTarget = floatArrayOf(resources.displayMetrics.widthPixels * 0.22f, -40f * density)
                         this.listener = listener
                         this.engine = engine
                         view = this
                     }
                 },
             )
-            PowerBar(engine, p, tick, armed,
-                onArm = { pw ->
+            PowerBar(engine, p, tick, armed, controller, freeHints,
+                onPower = { pw ->
+                    lastInteraction = System.currentTimeMillis()
                     val have = engine.powers[pw] ?: 0
+                    if (pw == PowerUp.UNDO && !engine.canUndo && have > 0) return@PowerBar
                     if (have <= 0) {
                         if (!controller.buyPower(engine, pw)) Toast.makeText(ctx, R.string.not_enough_coins, Toast.LENGTH_SHORT).show()
                         tick++
@@ -187,33 +231,42 @@ fun GameScreen(
                         PowerUp.BOMB -> armed = if (armed == GameView.Armed.BOMB) GameView.Armed.NONE else GameView.Armed.BOMB
                         PowerUp.ROTATE -> armed = if (armed == GameView.Armed.ROTATE) GameView.Armed.NONE else GameView.Armed.ROTATE
                         PowerUp.SHUFFLE -> if (engine.shuffle()) {
-                            app.sound.play(Sfx.POWER); controller.syncPowers(engine); view?.refresh(); tick++
+                            app.sound.play(Sfx.POWER); controller.syncPowers(engine); controller.powerUsed(); view?.refresh(); tick++
+                        }
+                        PowerUp.UNDO -> if (engine.undo()) {
+                            app.sound.play(Sfx.UNDO); controller.syncPowers(engine); controller.powerUsed(); view?.refresh(burst = false); tick++
                         }
                     }
                     if (armed != GameView.Armed.NONE) app.sound.play(Sfx.POWER, 0.6f)
+                },
+                onHint = {
+                    lastInteraction = System.currentTimeMillis()
+                    if (!freeHints) {
+                        if (prefs.coins < Economy.hintPrice) { Toast.makeText(ctx, R.string.not_enough_coins, Toast.LENGTH_SHORT).show(); return@PowerBar }
+                        prefs.coins -= Economy.hintPrice
+                    }
+                    view?.showHint(engine.bestMove()); app.sound.play(Sfx.HINT); tick++
                 })
         }
 
-        // Armed hint
-        AnimatedVisibility(armed != GameView.Armed.NONE, Modifier.align(Alignment.TopCenter).padding(top = 150.dp), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(armed != GameView.Armed.NONE, Modifier.align(Alignment.TopCenter).padding(top = 160.dp), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
             Text(stringResource(if (armed == GameView.Armed.BOMB) R.string.power_bomb_hint else R.string.power_rotate_hint),
                 color = Color.White, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 16.dp, vertical = 8.dp))
+                modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)).border(1.dp, p.accent, CircleShape).padding(horizontal = 18.dp, vertical = 9.dp))
         }
 
-        // Achievement toast
         AnimatedVisibility(toast != null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
             enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
-            Row(Modifier.clip(RoundedCornerShape(16.dp)).background(Brush.horizontalGradient(listOf(p.accent, p.accent2))).padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(listOf(p.accent, p.accent2))).border(2.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("🏆  ", fontSize = 18.sp)
-                Text(toast ?: "", color = Color(0xFF0B0820), fontWeight = FontWeight.Black)
-                Spacer(Modifier.width(8.dp)); CoinIcon(14.dp); Text(" +${Economy.achievementCoins()}", color = Color(0xFF0B0820), fontWeight = FontWeight.Black)
+                Text(toast ?: "", color = p.ink, fontWeight = FontWeight.Black)
+                Spacer(Modifier.width(8.dp)); CoinIcon(16.dp); Text(" +${Economy.achievementCoins()}", color = p.ink, fontWeight = FontWeight.Black)
             }
         }
 
         when (overlay) {
-            Overlay.TUTORIAL -> Tutorial(p) { prefs.tutorialSeen = true; overlay = Overlay.NONE }
+            Overlay.TUTORIAL -> Tutorial(p) { prefs.tutorialSeen = true; overlay = Overlay.NONE; lastInteraction = System.currentTimeMillis() }
             Overlay.PAUSE -> PauseMenu(p,
                 onResume = { overlay = Overlay.NONE },
                 onRestart = { prefs.saveGame(null); onRestart(engine.mode, engine.level) },
@@ -221,7 +274,7 @@ fun GameScreen(
             Overlay.REVIVE -> ReviveDialog(p, rewardedReady, prefs.coins >= Economy.revivePrice,
                 onAd = {
                     app.ads.showRewarded(activity, "revive", onReward = {
-                        engine.revive(); view?.refresh(); overlay = Overlay.NONE; tick++
+                        engine.revive(); view?.refresh(); overlay = Overlay.NONE; app.sound.play(Sfx.POWER); tick++
                     }, onUnavailable = { Toast.makeText(ctx, R.string.ad_not_ready, Toast.LENGTH_SHORT).show() })
                 },
                 onCoins = {
@@ -247,14 +300,14 @@ fun GameScreen(
 }
 
 @Composable
-private fun Hud(e: GameEngine, p: Palette, tick: Int, combo: Int, onPause: () -> Unit) {
+private fun Hud(e: GameEngine, p: Palette, tick: Int, onPause: () -> Unit) {
     val prefs = GridGlowApp.instance.prefs
-    val animScore by animateIntAsState(e.score + tick * 0, tween(450), label = "score")
+    val animScore by animateIntAsState(e.score + tick * 0, tween(500), label = "score")
+    val bump = remember { Animatable(1f) }
+    LaunchedEffect(e.score) { bump.snapTo(1.12f); bump.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.1f)).clickable(onClick = onPause), contentAlignment = Alignment.Center) {
-                Text("❚❚", color = Color.White, fontWeight = FontWeight.Black)
-            }
+            RoundIconButton("❚❚", p, 44.dp, onClick = onPause)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 val label = when (e.mode) {
@@ -265,74 +318,78 @@ private fun Hud(e: GameEngine, p: Palette, tick: Int, combo: Int, onPause: () ->
                 }
                 Text(label.uppercase(), color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                 val best = when (e.mode) { GameMode.ADVENTURE -> e.targetScore; GameMode.DAILY -> prefs.dailyBest; else -> prefs.best(e.mode) }
-                Text(if (e.mode == GameMode.ADVENTURE) stringResource(R.string.target, "%,d".format(best)) else stringResource(R.string.best, "%,d".format(maxOf(best, e.score))),
-                    color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                Text(if (e.mode == GameMode.ADVENTURE) stringResource(R.string.target, "%,d".format(best)) else "👑 ${"%,d".format(maxOf(best, e.score))}",
+                    color = p.gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
             CoinChip(prefs.coins, p)
         }
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("%,d".format(animScore), color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
-            if (e.combo >= 2) {
-                Text("${stringResource(R.string.combo).uppercase()} x${e.combo}", color = Color(0xFF0B0820), fontWeight = FontWeight.Black,
-                    modifier = Modifier.clip(CircleShape).background(Brush.horizontalGradient(listOf(p.accent2, p.accent))).padding(horizontal = 12.dp, vertical = 6.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("%,d".format(animScore), fontSize = 50.sp, fontWeight = FontWeight.Bold, fontFamily = Display,
+                style = TextStyle(brush = Brush.verticalGradient(listOf(Color.White, p.accent.lighten(0.5f))), shadow = Shadow(p.accent.copy(alpha = 0.7f), blurRadius = 24f)),
+                modifier = Modifier.weight(1f).graphicsLayer { scaleX = bump.value; scaleY = bump.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) })
+            AnimatedVisibility(e.combo >= 2, enter = scaleIn(spring(Spring.DampingRatioHighBouncy)) + fadeIn(), exit = scaleOut() + fadeOut()) {
+                val flicker by rememberInfiniteTransition(label = "fire").animateFloat(0.92f, 1.08f, infiniteRepeatable(tween(220), RepeatMode.Reverse), label = "f")
+                val hot = e.combo >= 5
+                Row(Modifier.graphicsLayer { scaleX = flicker; scaleY = flicker }.clip(CircleShape)
+                    .background(Brush.horizontalGradient(if (hot) listOf(Color(0xFFFFD23D), Color(0xFFFF5A2E)) else listOf(p.accent2, p.accent)))
+                    .border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (hot) "🔥" else "⚡", fontSize = 16.sp)
+                    Text(" ×${e.combo}", color = p.ink, fontWeight = FontWeight.Black, fontSize = 20.sp, fontFamily = Display)
+                }
             }
             if (e.mode == GameMode.ADVENTURE) {
                 Spacer(Modifier.width(10.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(stringResource(R.string.moves_left), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
-                    Text("${e.movesLeft()}", color = if (e.movesLeft() <= 5) Color(0xFFFF6B6B) else Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                    Text("${e.movesLeft()}", color = if (e.movesLeft() <= 5) Color(0xFFFF6B6B) else Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
                 }
             }
         }
-        // Progress bars: blitz time or adventure target.
         val frac = when (e.mode) {
             GameMode.BLITZ -> (e.timeLeft / GameEngine.BLITZ_SECONDS).coerceIn(0f, 1f)
             GameMode.ADVENTURE -> (e.score / e.targetScore.toFloat()).coerceIn(0f, 1f)
             else -> -1f
         }
         if (frac >= 0f) {
-            val anim by animateFloatAsState(frac, tween(300), label = "bar")
             val danger = e.mode == GameMode.BLITZ && e.timeLeft < 15f
-            Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.1f))) {
-                Box(Modifier.fillMaxWidth(anim).height(10.dp).clip(CircleShape)
-                    .background(Brush.horizontalGradient(if (danger) listOf(Color(0xFFFF4D4D), Color(0xFFFF9A3D)) else listOf(p.accent, p.accent2))))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlowBar(frac, p, Modifier.weight(1f), colors = if (danger) listOf(Color(0xFFFF4D4D), Color(0xFFFF9A3D)) else null, height = 12.dp)
+                if (e.mode == GameMode.BLITZ) Text("  ${e.timeLeft.toInt()}s", color = if (danger) Color(0xFFFF6B6B) else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
             }
-            if (e.mode == GameMode.BLITZ) Text("${e.timeLeft.toInt()}s", color = if (danger) Color(0xFFFF6B6B) else Color.White.copy(alpha = 0.7f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable
-private fun PowerBar(e: GameEngine, p: Palette, tick: Int, armed: GameView.Armed, onArm: (PowerUp) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        listOf(
-            Triple(PowerUp.BOMB, "💣", R.string.power_bomb),
-            Triple(PowerUp.ROTATE, "🔄", R.string.power_rotate),
-            Triple(PowerUp.SHUFFLE, "🔀", R.string.power_shuffle),
-        ).forEach { (pw, icon, label) ->
+private fun PowerBar(e: GameEngine, p: Palette, tick: Int, armed: GameView.Armed, controller: GameController, freeHints: Boolean,
+                     onPower: (PowerUp) -> Unit, onHint: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(PowerUp.UNDO to "↶", PowerUp.BOMB to "💣", PowerUp.ROTATE to "🔄", PowerUp.SHUFFLE to "🔀").forEach { (pw, icon) ->
             val n = (e.powers[pw] ?: 0) + tick * 0
             val active = (pw == PowerUp.BOMB && armed == GameView.Armed.BOMB) || (pw == PowerUp.ROTATE && armed == GameView.Armed.ROTATE)
-            val shape = RoundedCornerShape(16.dp)
-            Row(
-                Modifier.weight(1f).height(52.dp).clip(shape)
-                    .background(if (active) Brush.horizontalGradient(listOf(p.accent, p.accent2)) else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.05f))))
-                    .border(1.dp, if (active) Color.White else Color.White.copy(alpha = 0.15f), shape)
-                    .clickable { click(); onArm(pw) }
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(icon, fontSize = 20.sp)
-                Spacer(Modifier.width(6.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(label), color = if (active) Color(0xFF0B0820) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    if (n > 0) Text("x$n", color = if (active) Color(0xFF0B0820) else p.accent, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                    else Row(verticalAlignment = Alignment.CenterVertically) {
-                        CoinIcon(11.dp)
-                        val price = when (pw) { PowerUp.BOMB -> Economy.bombPrice; PowerUp.ROTATE -> Economy.rotatePrice; PowerUp.SHUFFLE -> Economy.shufflePrice }
-                        Text(" $price", color = p.gold, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                    }
-                }
-            }
+            val disabled = pw == PowerUp.UNDO && n > 0 && !e.canUndo
+            PowerButton(icon, if (n > 0) "$n" else null, if (n > 0) null else controller.priceOf(pw), active, disabled, p, Modifier.weight(1f)) { onPower(pw) }
+        }
+        PowerButton("💡", if (freeHints) "FREE" else null, if (freeHints) null else Economy.hintPrice, false, false, p, Modifier.weight(1f), onHint)
+    }
+}
+
+@Composable
+private fun PowerButton(icon: String, count: String?, price: Int?, active: Boolean, disabled: Boolean, p: Palette, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    val glow by rememberInfiniteTransition(label = "pw").animateFloat(0.6f, 1f, infiniteRepeatable(tween(500), RepeatMode.Reverse), label = "g")
+    Box(modifier.height(62.dp)) {
+        Box(Modifier.fillMaxWidth().height(56.dp).padding(top = 0.dp).graphicsLayer { translationY = 6f * density }.clip(shape).background(Color.Black.copy(alpha = 0.35f)))
+        Column(
+            Modifier.fillMaxWidth().height(56.dp).graphicsLayer { alpha = if (disabled) 0.4f else 1f }.clip(shape)
+                .background(if (active) Brush.verticalGradient(listOf(p.accent.lighten(0.2f), p.accent2)) else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.06f))))
+                .border(if (active) 2.dp else 1.dp, if (active) Color.White.copy(alpha = glow) else Color.White.copy(alpha = 0.18f), shape)
+                .clickable(enabled = !disabled) { click(); onClick() },
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            Text(icon, fontSize = 22.sp, color = Color.White)
+            if (count != null) Text(count, color = if (active) p.ink else p.accent, fontSize = 11.sp, fontWeight = FontWeight.Black)
+            else if (price != null) Row(verticalAlignment = Alignment.CenterVertically) { CoinIcon(10.dp); Text(" $price", color = p.gold, fontSize = 11.sp, fontWeight = FontWeight.Black) }
         }
     }
 }
@@ -344,14 +401,15 @@ private fun Tutorial(p: Palette, onDone: () -> Unit) {
     val icons = listOf("👆", "✨", "🔥")
     Dim(null) {
         ModalCard(p) {
-            Text(stringResource(R.string.how_to_play), color = p.accent, fontWeight = FontWeight.Black, fontSize = 14.sp, letterSpacing = 2.sp)
+            Text(stringResource(R.string.how_to_play).uppercase(), color = p.accent, fontWeight = FontWeight.Black, fontSize = 14.sp, letterSpacing = 2.sp)
             VSpace(16)
-            Text(icons[step], fontSize = 56.sp)
+            val bounce by rememberInfiniteTransition(label = "tut").animateFloat(0f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "b")
+            Text(icons[step], fontSize = 64.sp, modifier = Modifier.graphicsLayer { translationY = -bounce * 18f })
             VSpace(12)
             Text(stringResource(texts[step]), color = Color.White, fontSize = 18.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
             VSpace(20)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(3) { i -> Box(Modifier.size(if (i == step) 22.dp else 8.dp, 8.dp).clip(CircleShape).background(if (i == step) p.accent else Color.White.copy(alpha = 0.3f))) }
+                repeat(3) { i -> Box(Modifier.size(if (i == step) 24.dp else 8.dp, 8.dp).clip(CircleShape).background(if (i == step) p.accent else Color.White.copy(alpha = 0.3f))) }
             }
             VSpace(20)
             NeonButton(stringResource(if (step < 2) R.string.next else R.string.got_it), p, Modifier.fillMaxWidth()) {
@@ -368,7 +426,7 @@ private fun PauseMenu(p: Palette, onResume: () -> Unit, onRestart: () -> Unit, o
     var music by remember { mutableStateOf(prefs.music) }
     Dim(onResume) {
         ModalCard(p) {
-            GlowTitle(stringResource(R.string.paused), p, 34)
+            GlowTitle(stringResource(R.string.paused), p, 36)
             VSpace(20)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 NeonButton(if (sound) "🔊" else "🔇", p, Modifier.weight(1f), primary = false) {
@@ -379,11 +437,11 @@ private fun PauseMenu(p: Palette, onResume: () -> Unit, onRestart: () -> Unit, o
                 }
             }
             VSpace(12)
-            NeonButton(stringResource(R.string.resume), p, Modifier.fillMaxWidth(), onClick = onResume)
+            NeonButton(stringResource(R.string.resume), p, Modifier.fillMaxWidth(), leading = "▶", onClick = onResume)
             VSpace(10)
-            NeonButton(stringResource(R.string.restart), p, Modifier.fillMaxWidth(), primary = false, onClick = onRestart)
+            NeonButton(stringResource(R.string.restart), p, Modifier.fillMaxWidth(), primary = false, leading = "↻", onClick = onRestart)
             VSpace(10)
-            NeonButton(stringResource(R.string.home), p, Modifier.fillMaxWidth(), primary = false, onClick = onHome)
+            NeonButton(stringResource(R.string.home), p, Modifier.fillMaxWidth(), primary = false, leading = "⌂", onClick = onHome)
         }
     }
 }
@@ -391,18 +449,24 @@ private fun PauseMenu(p: Palette, onResume: () -> Unit, onRestart: () -> Unit, o
 @Composable
 private fun ReviveDialog(p: Palette, adReady: Boolean, canPay: Boolean, onAd: () -> Unit, onCoins: () -> Unit, onDecline: () -> Unit) {
     var seconds by remember { mutableIntStateOf(8) }
-    LaunchedEffect(Unit) { while (seconds > 0) { delay(1000); seconds-- }; onDecline() }
+    val ring = remember { Animatable(1f) }
+    LaunchedEffect(Unit) { launch { ring.animateTo(0f, tween(8000)) }; while (seconds > 0) { delay(1000); seconds--; GridGlowApp.instance.sound.play(Sfx.TICK, 0.5f) }; onDecline() }
     Dim(null) {
         ModalCard(p) {
-            Box(Modifier.size(84.dp).clip(CircleShape).border(4.dp, Brush.sweepGradient(listOf(p.accent, p.accent2, p.accent)), CircleShape), contentAlignment = Alignment.Center) {
-                Text("$seconds", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Black)
+            Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Canvas(Modifier.size(96.dp)) {
+                    drawCircle(Color.White.copy(alpha = 0.1f), style = androidx.compose.ui.graphics.drawscope.Stroke(10f))
+                    drawArc(Brush.sweepGradient(listOf(p.accent, p.accent2, p.accent)), -90f, 360f * ring.value, false,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(10f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                }
+                Text("$seconds", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
             }
             VSpace(14)
-            Text(stringResource(R.string.revive_title), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
+            Text(stringResource(R.string.revive_title), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
             VSpace(6)
             Text(stringResource(R.string.revive_desc), color = Color.White.copy(alpha = 0.75f), textAlign = TextAlign.Center)
             VSpace(20)
-            if (adReady) { NeonButton(stringResource(R.string.revive_ad), p, Modifier.fillMaxWidth(), leading = "▶", onClick = onAd); VSpace(10) }
+            if (adReady) { NeonButton(stringResource(R.string.revive_ad), p, Modifier.fillMaxWidth(), leading = "▶", colors = listOf(Color(0xFF7CFF6B), Color(0xFF2BD9A0)), onClick = onAd); VSpace(10) }
             if (canPay) { NeonButton(stringResource(R.string.revive_coins, Economy.revivePrice), p, Modifier.fillMaxWidth(), primary = !adReady, leading = "🪙", onClick = onCoins); VSpace(10) }
             Text(stringResource(R.string.no_thanks), color = Color.White.copy(alpha = 0.6f), modifier = Modifier.clickable { click(); onDecline() }.padding(10.dp))
         }
@@ -412,45 +476,54 @@ private fun ReviveDialog(p: Palette, adReady: Boolean, canPay: Boolean, onAd: ()
 @Composable
 private fun ResultCard(r: GameResult, p: Palette, adReady: Boolean, onDouble: () -> Unit, onAgain: () -> Unit, onNext: () -> Unit, onHome: () -> Unit) {
     var doubled by remember { mutableStateOf(false) }
-    val shownScore by animateIntAsState(r.score, tween(1200), label = "res")
     var started by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { started = true }
+    val shownScore by animateIntAsState(if (started) r.score else 0, tween(1400), label = "res")
+    LaunchedEffect(Unit) { delay(150); started = true }
     Dim(null) {
-        AnimatedVisibility(started, enter = scaleIn(initialScale = 0.7f) + fadeIn()) {
-            ModalCard(p) {
-                val title = when {
-                    r.mode == GameMode.ADVENTURE && r.won -> stringResource(R.string.level_complete)
-                    r.mode == GameMode.ADVENTURE -> stringResource(R.string.level_failed)
-                    r.newBest -> stringResource(R.string.new_best)
-                    r.timeUp -> stringResource(R.string.times_up)
-                    else -> stringResource(R.string.game_over)
-                }
-                GlowTitle(title, p, 30)
-                if (r.mode == GameMode.ADVENTURE) { VSpace(8); Stars(r.stars, size = 40) }
-                VSpace(10)
-                Text(stringResource(R.string.score).uppercase(), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, letterSpacing = 2.sp)
-                Text("%,d".format(if (started) shownScore else 0), color = Color.White, fontSize = 52.sp, fontWeight = FontWeight.Black)
-                if (r.mode != GameMode.ADVENTURE) Text(stringResource(R.string.best, "%,d".format(r.best)), color = p.accent)
-                VSpace(14)
-                Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CoinIcon(20.dp); Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.coins_earned, r.coins), color = p.gold, fontWeight = FontWeight.Black, fontSize = 18.sp)
-                }
-                VSpace(16)
-                if (adReady && !doubled && r.coins > 0) {
-                    NeonButton(stringResource(R.string.double_coins_ad), p, Modifier.fillMaxWidth(), primary = false, leading = "▶") { doubled = true; onDouble() }
-                    VSpace(10)
-                }
-                if (r.mode == GameMode.ADVENTURE && r.won && r.level < Levels.COUNT) {
-                    NeonButton(stringResource(R.string.next_level), p, Modifier.fillMaxWidth(), onClick = onNext)
-                    VSpace(10)
-                    NeonButton(stringResource(R.string.retry), p, Modifier.fillMaxWidth(), primary = false, onClick = onAgain)
-                } else {
-                    NeonButton(stringResource(if (r.mode == GameMode.ADVENTURE) R.string.retry else R.string.play_again), p, Modifier.fillMaxWidth(), onClick = onAgain)
-                }
-                VSpace(10)
-                NeonButton(stringResource(R.string.home), p, Modifier.fillMaxWidth(), primary = false, onClick = onHome)
+        ModalCard(p) {
+            val title = when {
+                r.mode == GameMode.ADVENTURE && r.won -> stringResource(R.string.level_complete)
+                r.mode == GameMode.ADVENTURE -> stringResource(R.string.level_failed)
+                r.newBest -> stringResource(R.string.new_best)
+                r.timeUp -> stringResource(R.string.times_up)
+                else -> stringResource(R.string.game_over)
             }
+            if (r.newBest) Text("👑", fontSize = 44.sp)
+            GlowTitle(title, p, 32)
+            if (r.mode == GameMode.ADVENTURE) { VSpace(8); Stars(r.stars, size = 44) }
+            VSpace(10)
+            Text(stringResource(R.string.score).uppercase(), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, letterSpacing = 2.sp)
+            Text("%,d".format(shownScore), color = Color.White, fontSize = 58.sp, fontWeight = FontWeight.Bold, fontFamily = Display,
+                style = TextStyle(shadow = Shadow(p.accent, blurRadius = 30f)))
+            if (r.mode != GameMode.ADVENTURE) Text(stringResource(R.string.best, "%,d".format(r.best)), color = p.accent, fontWeight = FontWeight.Bold)
+            VSpace(14)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CoinIcon(20.dp); Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.coins_earned, r.coins), color = p.gold, fontWeight = FontWeight.Black, fontSize = 16.sp)
+                }
+                Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("✦ +${r.xp} XP", color = Color(0xFF9BE8FF), fontWeight = FontWeight.Black, fontSize = 16.sp)
+                }
+            }
+            if (r.levelsGained.isNotEmpty()) {
+                VSpace(10)
+                Text("⬆ ${stringResource(R.string.level_up)}  ${stringResource(R.string.player_level, r.levelsGained.last())}", color = p.gold, fontWeight = FontWeight.Black, fontSize = 18.sp)
+            }
+            VSpace(16)
+            if (adReady && !doubled && r.coins > 0) {
+                NeonButton(stringResource(R.string.double_coins_ad), p, Modifier.fillMaxWidth(), leading = "▶", colors = listOf(Color(0xFFFFE680), Color(0xFFFFA800))) { doubled = true; onDouble() }
+                VSpace(10)
+            }
+            if (r.mode == GameMode.ADVENTURE && r.won && r.level < Levels.COUNT) {
+                NeonButton(stringResource(R.string.next_level), p, Modifier.fillMaxWidth(), leading = "▶", onClick = onNext)
+                VSpace(10)
+                NeonButton(stringResource(R.string.retry), p, Modifier.fillMaxWidth(), primary = false, onClick = onAgain)
+            } else {
+                NeonButton(stringResource(if (r.mode == GameMode.ADVENTURE) R.string.retry else R.string.play_again), p, Modifier.fillMaxWidth(), leading = "↻", onClick = onAgain)
+            }
+            VSpace(10)
+            NeonButton(stringResource(R.string.home), p, Modifier.fillMaxWidth(), primary = false, leading = "⌂", onClick = onHome)
         }
     }
 }

@@ -102,5 +102,18 @@ class Prefs(context: Context) {
     var language: String
         get() = sp.getString("lang", "")!!; set(v) = sp.edit { putString("lang", v) }
 
+    var stockUndo: Int
+        get() = sp.getInt("stock_undo", 3); set(v) = sp.edit { putInt("stock_undo", v.coerceAtLeast(0)) }
+    var guestChosen: Boolean
+        get() = sp.getBoolean("guest", false); set(v) = sp.edit { putBoolean("guest", v) }
+    var xp: Long
+        get() = sp.getLong("xp", 0L); set(v) = sp.edit { putLong("xp", v) }
+
+    // Generic access for small feature modules (missions, wheel).
+    fun int(key: String, def: Int = 0) = sp.getInt(key, def)
+    fun setInt(key: String, v: Int) = sp.edit { putInt(key, v) }
+    fun str(key: String, def: String = "") = sp.getString(key, def) ?: def
+    fun setStr(key: String, v: String) = sp.edit { putString(key, v) }
+
     fun highestBest(): Int = GameMode.entries.maxOf { best(it) }
 }

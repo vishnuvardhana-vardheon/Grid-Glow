@@ -21,6 +21,8 @@ object Economy {
     val bombPrice get() = RemoteSettings.long("price_bomb", 120).toInt()
     val rotatePrice get() = RemoteSettings.long("price_rotate", 80).toInt()
     val shufflePrice get() = RemoteSettings.long("price_shuffle", 100).toInt()
+    val undoPrice get() = RemoteSettings.long("price_undo", 90).toInt()
+    val hintPrice get() = RemoteSettings.long("price_hint", 40).toInt()
     val revivePrice get() = RemoteSettings.long("price_revive", 250).toInt()
     val rewardedCoins get() = RemoteSettings.long("reward_ad_coins", 60).toInt()
 

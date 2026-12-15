@@ -4,6 +4,9 @@ import com.vardheon.gridglow.GridGlowApp
 import com.vardheon.gridglow.audio.Sfx
 import com.vardheon.gridglow.data.Achievements
 import com.vardheon.gridglow.data.Economy
+import com.vardheon.gridglow.data.MissionType
+import com.vardheon.gridglow.data.Missions
+import com.vardheon.gridglow.data.PlayerLevel
 import com.vardheon.gridglow.game.GameEngine
 import com.vardheon.gridglow.game.GameMode
 import com.vardheon.gridglow.game.PlaceResult
@@ -23,6 +26,8 @@ data class GameResult(
     val stars: Int,
     val won: Boolean,
     val timeUp: Boolean,
+    val xp: Long = 0,
+    val levelsGained: List<Int> = emptyList(),
 )
 
 /**
@@ -45,6 +50,7 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
         engine.powers[PowerUp.BOMB] = prefs.stockBomb
         engine.powers[PowerUp.ROTATE] = prefs.stockRotate
         engine.powers[PowerUp.SHUFFLE] = prefs.stockShuffle
+        engine.powers[PowerUp.UNDO] = prefs.stockUndo
         Analytics.log("game_start", "mode" to engine.mode.id, "level" to engine.level)
         return engine
     }
@@ -53,10 +59,13 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
         prefs.stockBomb = e.powers[PowerUp.BOMB] ?: 0
         prefs.stockRotate = e.powers[PowerUp.ROTATE] ?: 0
         prefs.stockShuffle = e.powers[PowerUp.SHUFFLE] ?: 0
+        prefs.stockUndo = e.powers[PowerUp.UNDO] ?: 0
     }
 
+    fun powerUsed() = Missions.report(prefs, MissionType.POWERS, 1)
+
     fun buyPower(e: GameEngine, p: PowerUp): Boolean {
-        val price = when (p) { PowerUp.BOMB -> Economy.bombPrice; PowerUp.ROTATE -> Economy.rotatePrice; PowerUp.SHUFFLE -> Economy.shufflePrice }
+        val price = priceOf(p)
         if (prefs.coins < price) return false
         prefs.coins -= price
         e.grant(p)
@@ -66,10 +75,19 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
         return true
     }
 
-    fun onPlaced(e: GameEngine, r: PlaceResult) {
+    fun priceOf(p: PowerUp) = when (p) {
+        PowerUp.BOMB -> Economy.bombPrice; PowerUp.ROTATE -> Economy.rotatePrice
+        PowerUp.SHUFFLE -> Economy.shufflePrice; PowerUp.UNDO -> Economy.undoPrice
+    }
+
+    fun onPlaced(e: GameEngine, r: PlaceResult, pan: Float = 0f) {
         val s = app.sound; val h = app.haptics
+        Missions.report(prefs, MissionType.PIECES, 1)
         if (r.lines > 0) {
-            s.playClear(r.combo, r.lines)
+            Missions.report(prefs, MissionType.CLEAR_LINES, r.lines)
+            Missions.report(prefs, MissionType.COMBO, r.combo, max = true)
+            if (r.lines >= 3) Missions.report(prefs, MissionType.MULTI, 1)
+            s.playClear(r.combo, r.lines, pan)
             h.clear(r.lines)
             prefs.totalLines += r.lines
             unlockIf(true, "first_clear")
@@ -78,7 +96,7 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
             if (r.allClear) { prefs.allClears += 1; unlockIf(true, "allclear") }
             if (r.combo > prefs.bestCombo) prefs.bestCombo = r.combo
         } else {
-            s.play(Sfx.PLACE, 0.9f, 0.95f + (r.placed.size % 3) * 0.05f)
+            s.play(Sfx.PLACE, 0.9f, 0.92f + (r.placed.size % 4) * 0.04f, pan)
             h.place()
         }
         unlockIf(e.score >= 1000, "score1k"); unlockIf(e.score >= 5000, "score5k")
@@ -91,6 +109,7 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
 
     fun onBomb(e: GameEngine) {
         prefs.bombsUsed += 1
+        powerUsed()
         unlockIf(prefs.bombsUsed >= 10, "bomber")
         app.sound.play(Sfx.BOMB); app.haptics.heavy()
         syncPowers(e)
@@ -156,6 +175,12 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
         prefs.coins += coins
         if (newBest || (won && e.mode == GameMode.ADVENTURE)) app.sound.play(Sfx.NEW_BEST) else app.sound.play(Sfx.GAME_OVER)
 
+        Missions.report(prefs, MissionType.GAMES, 1)
+        Missions.report(prefs, MissionType.SCORE, e.score, max = true)
+        if (e.mode == GameMode.BLITZ) Missions.report(prefs, MissionType.BLITZ, e.score, max = true)
+        val xp = (e.score / 10L + e.lines * 2L + (if (won) 20 else 5)).coerceAtLeast(5)
+        val gained = PlayerLevel.addXp(prefs, xp)
+        if (gained.isNotEmpty()) app.sound.play(Sfx.LEVEL_UP)
         Analytics.log("game_end", "mode" to e.mode.id, "score" to e.score, "lines" to e.lines, "level" to e.level, "won" to won.toString())
         // Leaderboards
         scope.launch {
@@ -171,6 +196,6 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
             }
             online.syncCloud()
         }
-        return GameResult(e.mode, e.level, e.score, best, newBest, coins, stars, won, timeUp)
+        return GameResult(e.mode, e.level, e.score, best, newBest, coins, stars, won, timeUp, xp, gained)
     }
 }

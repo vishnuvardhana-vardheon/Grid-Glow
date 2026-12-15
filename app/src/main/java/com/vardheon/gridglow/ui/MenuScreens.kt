@@ -246,9 +246,10 @@ fun ShopScreen(p: Palette, onBack: () -> Unit, onThemeChanged: (String) -> Unit)
                 Triple("💣", R.string.power_bomb, Economy.bombPrice) to { prefs.stockBomb += 1 },
                 Triple("🔄", R.string.power_rotate, Economy.rotatePrice) to { prefs.stockRotate += 1 },
                 Triple("🔀", R.string.power_shuffle, Economy.shufflePrice) to { prefs.stockShuffle += 1 },
+                Triple("↶", R.string.power_undo, Economy.undoPrice) to { prefs.stockUndo += 1 },
             ).forEach { (info, grant) ->
                 val (icon, label, price) = info
-                val have = when (label) { R.string.power_bomb -> prefs.stockBomb; R.string.power_rotate -> prefs.stockRotate; else -> prefs.stockShuffle }
+                val have = when (label) { R.string.power_bomb -> prefs.stockBomb; R.string.power_rotate -> prefs.stockRotate; R.string.power_undo -> prefs.stockUndo; else -> prefs.stockShuffle }
                 GlassCard(p, Modifier.fillMaxWidth().padding(bottom = 8.dp), onClick = { spend(price) { grant() } }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(icon, fontSize = 26.sp); Spacer(Modifier.width(12.dp))
@@ -357,7 +358,7 @@ fun AchievementsScreen(p: Palette, onBack: () -> Unit) {
 // ---------------------------------------------------------------- settings
 
 @Composable
-fun SettingsScreen(p: Palette, onBack: () -> Unit, onTutorial: () -> Unit) {
+fun SettingsScreen(p: Palette, onBack: () -> Unit, onSignedOut: () -> Unit = {}, onTutorial: () -> Unit) {
     val app = GridGlowApp.instance
     val prefs = app.prefs
     val ctx = LocalContext.current
@@ -417,7 +418,7 @@ fun SettingsScreen(p: Palette, onBack: () -> Unit, onTutorial: () -> Unit) {
                 if (pr != null) {
                     Text(stringResource(R.string.signed_in_as, pr.name), color = Color.White, fontWeight = FontWeight.Bold)
                     VSpace(6)
-                    Link(stringResource(R.string.sign_out)) { scope.launch { app.online.signOut(); profile = null } }
+                    Link(stringResource(R.string.sign_out)) { scope.launch { app.online.signOut(); profile = null; onSignedOut() } }
                     Text(stringResource(R.string.delete_account), color = Color(0xFFFF6B6B), fontSize = 16.sp,
                         modifier = Modifier.fillMaxWidth().clickable { click(); confirmDelete = true }.padding(vertical = 12.dp))
                 } else if (app.online.signInAvailable) {
@@ -456,7 +457,7 @@ fun SettingsScreen(p: Palette, onBack: () -> Unit, onTutorial: () -> Unit) {
                 confirmDelete = false
                 scope.launch {
                     app.online.deleteAccount()
-                        .onSuccess { profile = null; Toast.makeText(ctx, R.string.account_deleted, Toast.LENGTH_SHORT).show() }
+                        .onSuccess { profile = null; Toast.makeText(ctx, R.string.account_deleted, Toast.LENGTH_SHORT).show(); onSignedOut() }
                         .onFailure { Toast.makeText(ctx, it.message ?: "Error", Toast.LENGTH_LONG).show() }
                 }
             }) { Text(stringResource(R.string.delete), color = Color(0xFFFF6B6B)) }

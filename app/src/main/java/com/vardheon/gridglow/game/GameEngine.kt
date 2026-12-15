@@ -23,7 +23,10 @@ enum class GameMode(val id: String, val title: String, val subtitle: String) {
     }
 }
 
-enum class PowerUp { BOMB, ROTATE, SHUFFLE }
+enum class PowerUp { BOMB, ROTATE, SHUFFLE, UNDO }
+
+/** A suggested move from the hint solver. */
+data class Hint(val trayIndex: Int, val r: Int, val c: Int)
 
 /** Result of a successful placement, used by the renderer for effects. */
 data class PlaceResult(
@@ -54,7 +57,8 @@ class GameEngine(
         const val SIZE = 8
         const val TRAY = 3
         const val BLITZ_SECONDS = 120f
-        const val COMBO_GRACE = 3 // placements allowed without a clear before combo resets
+        const val COMBO_GRACE = 3
+        private val DIRS = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1) // placements allowed without a clear before combo resets
 
         fun dailySeed(): Long = GameMode.todayKey().toLong() * 7919L + 17L
 
@@ -77,6 +81,7 @@ class GameEngine(
             e.powers[PowerUp.BOMB] = o.optInt("pBomb", 1)
             e.powers[PowerUp.ROTATE] = o.optInt("pRot", 1)
             e.powers[PowerUp.SHUFFLE] = o.optInt("pShuf", 1)
+            e.powers[PowerUp.UNDO] = o.optInt("pUndo", 1)
             return e
         }
     }
@@ -95,7 +100,63 @@ class GameEngine(
     var moves = 0; private set
     var timeLeft = BLITZ_SECONDS
     var revived = false; private set
-    val powers = mutableMapOf(PowerUp.BOMB to 1, PowerUp.ROTATE to 1, PowerUp.SHUFFLE to 1)
+    val powers = mutableMapOf(PowerUp.BOMB to 1, PowerUp.ROTATE to 1, PowerUp.SHUFFLE to 1, PowerUp.UNDO to 1)
+
+    // One-step undo snapshot, taken before every placement.
+    private class Snapshot(val board: IntArray, val tray: Array<Piece?>, val score: Int, val combo: Int, val msc: Int,
+                           val lines: Int, val moves: Int, val maxCombo: Int, val timeLeft: Float, val powers: Map<PowerUp, Int>)
+    private var snapshot: Snapshot? = null
+    val canUndo get() = snapshot != null && (powers[PowerUp.UNDO] ?: 0) > 0
+
+    fun undo(): Boolean {
+        val s = snapshot ?: return false
+        if ((powers[PowerUp.UNDO] ?: 0) <= 0) return false
+        s.board.copyInto(board)
+        for (i in 0 until TRAY) tray[i] = s.tray[i]
+        score = s.score; combo = s.combo; movesSinceClear = s.msc; lines = s.lines; moves = s.moves; maxCombo = s.maxCombo
+        val undoLeft = (powers[PowerUp.UNDO] ?: 1) - 1
+        powers.putAll(s.powers); powers[PowerUp.UNDO] = undoLeft
+        snapshot = null
+        return true
+    }
+
+    /**
+     * Greedy solver used for hints: prefers moves that clear lines, hug edges and
+     * existing blocks, and avoid leaving isolated single holes.
+     */
+    fun bestMove(): Hint? {
+        var best: Hint? = null
+        var bestScore = Float.NEGATIVE_INFINITY
+        for (i in 0 until TRAY) {
+            val p = tray[i] ?: continue
+            for (r in 0..SIZE - p.rows) for (c in 0..SIZE - p.cols) {
+                if (!canPlace(p, r, c)) continue
+                val tmp = board.copyOf()
+                p.cells.forEach { tmp[(r + it.r) * SIZE + (c + it.c)] = 9 }
+                var lines = 0
+                val full = BooleanArray(SIZE * SIZE)
+                for (row in 0 until SIZE) if ((0 until SIZE).all { tmp[row * SIZE + it] != 0 }) { lines++; for (x in 0 until SIZE) full[row * SIZE + x] = true }
+                for (col in 0 until SIZE) if ((0 until SIZE).all { tmp[it * SIZE + col] != 0 }) { lines++; for (y in 0 until SIZE) full[y * SIZE + col] = true }
+                for (k in tmp.indices) if (full[k]) tmp[k] = 0
+                var contact = 0
+                p.cells.forEach { cl ->
+                    val rr = r + cl.r; val cc = c + cl.c
+                    for ((dr, dc) in DIRS) {
+                        val nr = rr + dr; val nc = cc + dc
+                        if (nr !in 0 until SIZE || nc !in 0 until SIZE || board[nr * SIZE + nc] != 0) contact++
+                    }
+                }
+                var holes = 0
+                for (k in tmp.indices) if (tmp[k] == 0) {
+                    val rr = k / SIZE; val cc = k % SIZE
+                    if (DIRS.all { (dr, dc) -> val nr = rr + dr; val nc = cc + dc; nr !in 0 until SIZE || nc !in 0 until SIZE || tmp[nr * SIZE + nc] != 0 }) holes++
+                }
+                val score = lines * 120f + lines * lines * 40f + contact * 3f - holes * 25f + p.size * 2f
+                if (score > bestScore) { bestScore = score; best = Hint(i, r, c) }
+            }
+        }
+        return best
+    }
 
     /** Adventure goal; 0 when not in adventure. */
     val targetScore: Int = if (level > 0) Levels.target(level) else 0
@@ -147,6 +208,7 @@ class GameEngine(
     fun place(trayIndex: Int, r: Int, c: Int): PlaceResult? {
         val p = tray[trayIndex] ?: return null
         if (!canPlace(p, r, c)) return null
+        snapshot = Snapshot(board.copyOf(), tray.copyOf(), score, combo, movesSinceClear, lines, moves, maxCombo, timeLeft, powers.toMap())
         val placed = p.cells.map { Cell(r + it.r, c + it.c) }
         placed.forEach { board[it.r * SIZE + it.c] = p.color + 1 }
         tray[trayIndex] = null
@@ -193,6 +255,7 @@ class GameEngine(
 
     /** Clears a 3x3 area around r,c. Returns cleared cells with colours. */
     fun useBomb(r: Int, c: Int): List<Pair<Cell, Int>>? {
+        snapshot = null
         if ((powers[PowerUp.BOMB] ?: 0) <= 0) return null
         val out = mutableListOf<Pair<Cell, Int>>()
         for (rr in r - 1..r + 1) for (cc in c - 1..c + 1) {
@@ -215,6 +278,7 @@ class GameEngine(
     }
 
     fun shuffle(): Boolean {
+        snapshot = null
         if ((powers[PowerUp.SHUFFLE] ?: 0) <= 0) return false
         powers.merge(PowerUp.SHUFFLE, -1, Int::plus)
         refillTray(mercy = true)
@@ -295,7 +359,7 @@ class GameEngine(
             put("score", score); put("combo", combo); put("msc", movesSinceClear)
             put("lines", lines); put("moves", moves); put("maxCombo", maxCombo)
             put("time", timeLeft.toDouble()); put("revived", revived); put("moveLimit", moveLimit)
-            put("pBomb", powers[PowerUp.BOMB]); put("pRot", powers[PowerUp.ROTATE]); put("pShuf", powers[PowerUp.SHUFFLE])
+            put("pBomb", powers[PowerUp.BOMB]); put("pRot", powers[PowerUp.ROTATE]); put("pShuf", powers[PowerUp.SHUFFLE]); put("pUndo", powers[PowerUp.UNDO])
         }.toString()
     }
 }

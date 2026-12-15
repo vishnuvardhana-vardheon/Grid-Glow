@@ -65,4 +65,27 @@ class GameEngineTest {
         assertEquals(9, cleared.size)
         assertEquals(0, e.filledCount())
     }
+
+    @Test fun undoRestoresBoardAndScore() {
+        val e = GameEngine(GameMode.CLASSIC, 5L)
+        e.tray[0] = line(5); e.tray[1] = line(3)
+        e.place(0, 0, 0)
+        val before = e.score
+        e.place(1, 0, 5) // clears a row
+        assertTrue(e.canUndo)
+        assertTrue(e.undo())
+        assertEquals(before, e.score)
+        assertEquals(5, e.filledCount())
+        assertNotNull(e.tray[1])
+        assertFalse(e.canUndo)
+    }
+
+    @Test fun hintPrefersLineClear() {
+        val e = GameEngine(GameMode.CLASSIC, 6L)
+        for (c in 0 until 7) e.board[3 * 8 + c] = 1
+        e.tray[0] = line(1); e.tray[1] = Shapes.build(5, 0, 0); e.tray[2] = Shapes.build(6, 0, 0)
+        val h = e.bestMove()!!
+        assertEquals(0, h.trayIndex)
+        assertEquals(3, h.r); assertEquals(7, h.c)
+    }
 }
