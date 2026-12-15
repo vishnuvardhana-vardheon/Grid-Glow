@@ -103,7 +103,7 @@ class GameView(context: Context) : View(context), SensorEventListener {
     private var sensorTiltY = 0f
     private var tiltX = 0f
     private var tiltY = 0f
-    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
 
     // Background
     private class Star(val x: Float, val y: Float, val z: Float, val phase: Float)
@@ -134,16 +134,17 @@ class GameView(context: Context) : View(context), SensorEventListener {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
-        } ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+        val sm = sensorManager
+        if (sm != null) {
+            (sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER))?.let {
+                sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+            }
         }
         lastNanos = 0L
     }
 
     override fun onDetachedFromWindow() {
-        sensorManager.unregisterListener(this)
+        sensorManager?.unregisterListener(this)
         painter.clear()
         super.onDetachedFromWindow()
     }
@@ -243,7 +244,8 @@ class GameView(context: Context) : View(context), SensorEventListener {
 
     private fun render(c: Canvas) {
         val e = engine
-        // Background
+        // Background (solid base first, then gradient)
+        c.drawColor(theme.bgBottom)
         paint.shader = bgShader
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         paint.shader = null
