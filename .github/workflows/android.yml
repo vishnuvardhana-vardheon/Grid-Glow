@@ -25,10 +25,10 @@ jobs:
       PLAY_GAMES_APP_ID: ${{ secrets.PLAY_GAMES_APP_ID }}
       PRIVACY_POLICY_URL: ${{ vars.PRIVACY_POLICY_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
