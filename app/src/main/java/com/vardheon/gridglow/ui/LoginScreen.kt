@@ -78,7 +78,7 @@ fun LoginScreen(p: Palette, theme: GameTheme, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    NeonBackground(p) {
+    MenuBackground {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -86,13 +86,13 @@ fun LoginScreen(p: Palette, theme: GameTheme, onDone: () -> Unit) {
             Spacer(Modifier.weight(0.6f))
             Box(Modifier.enter(0)) { HeroCube(theme) }
             VSpace(18)
-            Box(Modifier.enter(1)) { GlowTitle("GRID GLOW", p, 50) }
-            Text(stringResource(R.string.tagline), color = Color.White.copy(alpha = 0.8f), fontSize = 17.sp, letterSpacing = 2.sp, modifier = Modifier.enter(2))
+            Box(Modifier.enter(1)) { Logo3D("GRID GLOW", 50) }
+            Ribbon(stringResource(R.string.block_puzzle), Modifier.enter(2).padding(top = 4.dp))
             VSpace(22)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.enter(3)) {
-                FeatureChip("☁", stringResource(R.string.feature_cloud), p)
-                FeatureChip("🏆", stringResource(R.string.feature_ranks), p)
-                FeatureChip("🎁", stringResource(R.string.feature_rewards), p)
+                FeatureChip(GameIcon.STAR, stringResource(R.string.feature_cloud), p)
+                FeatureChip(GameIcon.TROPHY, stringResource(R.string.feature_ranks), p)
+                FeatureChip(GameIcon.GIFT, stringResource(R.string.feature_rewards), p)
             }
             Spacer(Modifier.weight(1f))
 
@@ -130,10 +130,10 @@ fun LoginScreen(p: Palette, theme: GameTheme, onDone: () -> Unit) {
 }
 
 @Composable
-private fun FeatureChip(icon: String, label: String, p: Palette) {
+private fun FeatureChip(icon: GameIcon, label: String, p: Palette) {
     Row(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
         .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, fontSize = 13.sp); Spacer(Modifier.width(5.dp))
+        GameIconView(icon, 14.dp, tint = Gold.mid); Spacer(Modifier.width(5.dp))
         Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }

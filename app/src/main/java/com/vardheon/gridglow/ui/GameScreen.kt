@@ -268,7 +268,7 @@ fun GameScreen(
             val txt = when (coach) { 1 -> R.string.tutorial_1; 2 -> R.string.tutorial_2; else -> R.string.tutorial_3 }
             Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = 0.78f)).border(2.dp, Brush.horizontalGradient(listOf(p.accent, p.accent2)), RoundedCornerShape(20.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(when (coach) { 1 -> "👆"; 2 -> "✨"; else -> "🔥" }, fontSize = 24.sp)
+                GameIconView(when (coach) { 1 -> GameIcon.PLAY; 2 -> GameIcon.STAR; else -> GameIcon.FIRE }, 24.dp, tint = Gold.mid)
                 Spacer(Modifier.width(10.dp))
                 Text(stringResource(txt), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
@@ -284,7 +284,7 @@ fun GameScreen(
             enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
             Row(Modifier.clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(listOf(p.accent, p.accent2))).border(2.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
                 .padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("🏆  ", fontSize = 18.sp)
+                GameIconView(GameIcon.TROPHY, 20.dp, tint = p.ink, shadow = false); Spacer(Modifier.width(8.dp))
                 Text(toast ?: "", color = p.ink, fontWeight = FontWeight.Black)
                 Spacer(Modifier.width(8.dp)); CoinIcon(16.dp); Text(" +${Economy.achievementCoins()}", color = p.ink, fontWeight = FontWeight.Black)
             }
@@ -332,7 +332,7 @@ private fun Hud(e: GameEngine, p: Palette, tick: Int, startBest: Int, onPause: (
     LaunchedEffect(e.score) { bump.snapTo(1.12f); bump.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RoundIconButton("❚❚", p, 44.dp, onClick = onPause)
+            GlassIconButton(GameIcon.PAUSE, 44.dp, onClick = onPause)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 val label = when (e.mode) {
@@ -343,8 +343,11 @@ private fun Hud(e: GameEngine, p: Palette, tick: Int, startBest: Int, onPause: (
                 }
                 Text(label.uppercase(), color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                 val best = when (e.mode) { GameMode.ADVENTURE -> e.targetScore; GameMode.DAILY -> prefs.dailyBest; else -> prefs.best(e.mode) }
-                Text(if (e.mode == GameMode.ADVENTURE) (if (e.goal == com.vardheon.gridglow.game.LevelGoal.GEMS) stringResource(R.string.goal_gems, e.gemTarget) else stringResource(R.string.target, "%,d".format(best))) else "👑 ${"%,d".format(maxOf(best, e.score))}",
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (e.mode != GameMode.ADVENTURE) { GameIconView(GameIcon.CROWN, 16.dp, tint = p.gold); Spacer(Modifier.width(4.dp)) }
+                Text(if (e.mode == GameMode.ADVENTURE) (if (e.goal == com.vardheon.gridglow.game.LevelGoal.GEMS) stringResource(R.string.goal_gems, e.gemTarget) else stringResource(R.string.target, "%,d".format(best))) else "%,d".format(maxOf(best, e.score)),
                     color = p.gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
             }
             CoinChip(prefs.coins, p)
         }
@@ -366,7 +369,7 @@ private fun Hud(e: GameEngine, p: Palette, tick: Int, startBest: Int, onPause: (
                 Row(Modifier.graphicsLayer { scaleX = flicker; scaleY = flicker }.clip(CircleShape)
                     .background(Brush.horizontalGradient(if (hot) listOf(Color(0xFFFFD23D), Color(0xFFFF5A2E)) else listOf(p.accent2, p.accent)))
                     .border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (hot) "🔥" else "⚡", fontSize = 16.sp)
+                    GameIconView(if (hot) GameIcon.FIRE else GameIcon.BOLT, 18.dp, tint = p.ink, shadow = false)
                     Text(" ×${e.combo}", color = p.ink, fontWeight = FontWeight.Black, fontSize = 20.sp, fontFamily = Display)
                 }
             }
@@ -382,16 +385,21 @@ private fun Hud(e: GameEngine, p: Palette, tick: Int, startBest: Int, onPause: (
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (e.mode != GameMode.ADVENTURE && startBest > 0) {
                 val left = startBest - e.score
-                Text(if (left > 0) stringResource(R.string.to_beat_best, "%,d".format(left)) else "👑 " + stringResource(R.string.new_best),
-                    color = if (left > 0) Color.White.copy(alpha = 0.85f) else p.gold, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 10.dp, vertical = 4.dp))
+                Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GameIconView(if (left > 0) GameIcon.TARGET else GameIcon.CROWN, 14.dp, tint = if (left > 0) Color.White else p.gold)
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (left > 0) stringResource(R.string.to_beat_best, "%,d".format(left)) else stringResource(R.string.new_best),
+                        color = if (left > 0) Color.White.copy(alpha = 0.85f) else p.gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
             if (e.mode == GameMode.ADVENTURE && e.goal == com.vardheon.gridglow.game.LevelGoal.GEMS)
-                Text("💎 ${e.gemsCollected}/${e.gemTarget}", color = Color(0xFF8FF3FF), fontSize = 14.sp, fontWeight = FontWeight.Black,
-                    modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 10.dp, vertical = 4.dp))
+                Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GameIconView(GameIcon.GEM, 16.dp, tint = Color(0xFF8FF3FF)); Text(" ${e.gemsCollected}/${e.gemTarget}", color = Color(0xFF8FF3FF), fontSize = 14.sp, fontWeight = FontWeight.Black)
+                }
             else if (e.gemsCollected > 0)
-                Text("💎 ${e.gemsCollected}", color = Color(0xFF8FF3FF), fontSize = 12.sp, fontWeight = FontWeight.Black,
-                    modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 10.dp, vertical = 4.dp))
+                Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GameIconView(GameIcon.GEM, 14.dp, tint = Color(0xFF8FF3FF)); Text(" ${e.gemsCollected}", color = Color(0xFF8FF3FF), fontSize = 12.sp, fontWeight = FontWeight.Black)
+                }
         }
         VSpace(4)
         val frac = when (e.mode) {
@@ -413,18 +421,18 @@ private fun Hud(e: GameEngine, p: Palette, tick: Int, startBest: Int, onPause: (
 private fun PowerBar(e: GameEngine, p: Palette, tick: Int, armed: GameView.Armed, controller: GameController, freeHints: Boolean,
                      onPower: (PowerUp) -> Unit, onHint: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(PowerUp.UNDO to "↶", PowerUp.BOMB to "💣", PowerUp.ROTATE to "🔄", PowerUp.SHUFFLE to "🔀").forEach { (pw, icon) ->
+        listOf(PowerUp.UNDO to GameIcon.UNDO, PowerUp.BOMB to GameIcon.BOMB, PowerUp.ROTATE to GameIcon.ROTATE, PowerUp.SHUFFLE to GameIcon.SHUFFLE).forEach { (pw, icon) ->
             val n = (e.powers[pw] ?: 0) + tick * 0
             val active = (pw == PowerUp.BOMB && armed == GameView.Armed.BOMB) || (pw == PowerUp.ROTATE && armed == GameView.Armed.ROTATE)
             val disabled = pw == PowerUp.UNDO && n > 0 && !e.canUndo
             PowerButton(icon, if (n > 0) "$n" else null, if (n > 0) null else controller.priceOf(pw), active, disabled, p, Modifier.weight(1f)) { onPower(pw) }
         }
-        PowerButton("💡", if (freeHints) "FREE" else null, if (freeHints) null else Economy.hintPrice, false, false, p, Modifier.weight(1f), onHint)
+        PowerButton(GameIcon.BULB, if (freeHints) "FREE" else null, if (freeHints) null else Economy.hintPrice, false, false, p, Modifier.weight(1f), onHint)
     }
 }
 
 @Composable
-private fun PowerButton(icon: String, count: String?, price: Int?, active: Boolean, disabled: Boolean, p: Palette, modifier: Modifier, onClick: () -> Unit) {
+private fun PowerButton(icon: GameIcon, count: String?, price: Int?, active: Boolean, disabled: Boolean, p: Palette, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     val glow by rememberInfiniteTransition(label = "pw").animateFloat(0.6f, 1f, infiniteRepeatable(tween(500), RepeatMode.Reverse), label = "g")
     Box(modifier.height(62.dp)) {
@@ -436,7 +444,7 @@ private fun PowerButton(icon: String, count: String?, price: Int?, active: Boole
                 .clickable(enabled = !disabled) { click(); onClick() },
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            Text(icon, fontSize = 22.sp, color = Color.White)
+            GameIconView(icon, 26.dp)
             if (count != null) Text(count, color = if (active) p.ink else p.accent, fontSize = 11.sp, fontWeight = FontWeight.Black)
             else if (price != null) Row(verticalAlignment = Alignment.CenterVertically) { CoinIcon(10.dp); Text(" $price", color = p.gold, fontSize = 11.sp, fontWeight = FontWeight.Black) }
         }
@@ -478,19 +486,19 @@ private fun PauseMenu(p: Palette, onResume: () -> Unit, onRestart: () -> Unit, o
             GlowTitle(stringResource(R.string.paused), p, 36)
             VSpace(20)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NeonButton(if (sound) "🔊" else "🔇", p, Modifier.weight(1f), primary = false) {
+                NeonButton("", p, Modifier.weight(1f), primary = false, icon = if (sound) GameIcon.SOUND_ON else GameIcon.SOUND_OFF) {
                     sound = !sound; prefs.sound = sound; GridGlowApp.instance.sound.sfxEnabled = sound
                 }
-                NeonButton(if (music) "🎵" else "🚫", p, Modifier.weight(1f), primary = false) {
+                NeonButton("", p, Modifier.weight(1f), primary = false, icon = GameIcon.MUSIC, textColor = if (music) Color.White else Color.White.copy(alpha = 0.35f)) {
                     music = !music; prefs.music = music; GridGlowApp.instance.sound.musicEnabled = music
                 }
             }
             VSpace(12)
-            NeonButton(stringResource(R.string.resume), p, Modifier.fillMaxWidth(), leading = "▶", onClick = onResume)
+            NeonButton(stringResource(R.string.resume), p, Modifier.fillMaxWidth(), icon = GameIcon.PLAY, onClick = onResume)
             VSpace(10)
-            NeonButton(stringResource(R.string.restart), p, Modifier.fillMaxWidth(), primary = false, leading = "↻", onClick = onRestart)
+            NeonButton(stringResource(R.string.restart), p, Modifier.fillMaxWidth(), primary = false, icon = GameIcon.RESTART, onClick = onRestart)
             VSpace(10)
-            NeonButton(stringResource(R.string.home), p, Modifier.fillMaxWidth(), primary = false, leading = "⌂", onClick = onHome)
+            NeonButton(stringResource(R.string.home), p, Modifier.fillMaxWidth(), primary = false, icon = GameIcon.HOME, onClick = onHome)
         }
     }
 }
@@ -515,8 +523,8 @@ private fun ReviveDialog(p: Palette, adReady: Boolean, canPay: Boolean, onAd: ()
             VSpace(6)
             Text(stringResource(R.string.revive_desc), color = Color.White.copy(alpha = 0.75f), textAlign = TextAlign.Center)
             VSpace(20)
-            if (adReady) { NeonButton(stringResource(R.string.revive_ad), p, Modifier.fillMaxWidth(), leading = "▶", colors = listOf(Color(0xFF7CFF6B), Color(0xFF2BD9A0)), onClick = onAd); VSpace(10) }
-            if (canPay) { NeonButton(stringResource(R.string.revive_coins, Economy.revivePrice), p, Modifier.fillMaxWidth(), primary = !adReady, leading = "🪙", onClick = onCoins); VSpace(10) }
+            if (adReady) { NeonButton(stringResource(R.string.revive_ad), p, Modifier.fillMaxWidth(), icon = GameIcon.VIDEO, colors = listOf(Color(0xFF7CFF6B), Color(0xFF2BD9A0)), onClick = onAd); VSpace(10) }
+            if (canPay) { NeonButton(stringResource(R.string.revive_coins, Economy.revivePrice), p, Modifier.fillMaxWidth(), primary = !adReady, icon = GameIcon.STAR, onClick = onCoins); VSpace(10) }
             Text(stringResource(R.string.no_thanks), color = Color.White.copy(alpha = 0.6f), modifier = Modifier.clickable { click(); onDecline() }.padding(10.dp))
         }
     }
@@ -537,7 +545,7 @@ private fun ResultCard(r: GameResult, p: Palette, adReady: Boolean, onDouble: ()
                 r.timeUp -> stringResource(R.string.times_up)
                 else -> stringResource(R.string.game_over)
             }
-            if (r.newBest) Text("👑", fontSize = 44.sp)
+            if (r.newBest) GameIconView(GameIcon.CROWN, 52.dp, tint = Gold.mid)
             GlowTitle(title, p, 32)
             if (r.mode == GameMode.ADVENTURE) { VSpace(8); Stars(r.stars, size = 44) }
             VSpace(10)
@@ -559,7 +567,7 @@ private fun ResultCard(r: GameResult, p: Palette, adReady: Boolean, onDouble: ()
                 VSpace(10)
                 Text(stringResource(R.string.near_miss, "%,d".format(r.nearMiss)), color = Color(0xFFFFB4B4), fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center)
             }
-            if (r.gems > 0) { VSpace(6); Text("💎 +${r.gems}", color = Color(0xFF8FF3FF), fontWeight = FontWeight.Black, fontSize = 16.sp) }
+            if (r.gems > 0) { VSpace(6); Row(verticalAlignment = Alignment.CenterVertically) { GameIconView(GameIcon.GEM, 20.dp, tint = Color(0xFF8FF3FF)); Text(" +${r.gems}", color = Color(0xFF8FF3FF), fontWeight = FontWeight.Black, fontSize = 16.sp) } }
             if (r.mode == GameMode.ADVENTURE && r.won && r.winStreak >= 2) {
                 VSpace(6); Text(stringResource(R.string.win_streak, r.winStreak), color = p.gold, fontWeight = FontWeight.Black, fontSize = 15.sp)
             }
@@ -569,18 +577,18 @@ private fun ResultCard(r: GameResult, p: Palette, adReady: Boolean, onDouble: ()
             }
             VSpace(16)
             if (adReady && !doubled && r.coins > 0) {
-                NeonButton(stringResource(R.string.double_coins_ad), p, Modifier.fillMaxWidth(), leading = "▶", colors = listOf(Color(0xFFFFE680), Color(0xFFFFA800))) { doubled = true; onDouble() }
+                NeonButton(stringResource(R.string.double_coins_ad), p, Modifier.fillMaxWidth(), icon = GameIcon.VIDEO, colors = listOf(Color(0xFFFFE680), Color(0xFFFFA800))) { doubled = true; onDouble() }
                 VSpace(10)
             }
             if (r.mode == GameMode.ADVENTURE && r.won && r.level < Levels.COUNT) {
-                NeonButton(stringResource(R.string.next_level), p, Modifier.fillMaxWidth(), leading = "▶", onClick = onNext)
+                NeonButton(stringResource(R.string.next_level), p, Modifier.fillMaxWidth(), icon = GameIcon.PLAY, onClick = onNext)
                 VSpace(10)
                 NeonButton(stringResource(R.string.retry), p, Modifier.fillMaxWidth(), primary = false, onClick = onAgain)
             } else {
-                NeonButton(stringResource(if (r.mode == GameMode.ADVENTURE) R.string.retry else R.string.play_again), p, Modifier.fillMaxWidth(), leading = "↻", onClick = onAgain)
+                NeonButton(stringResource(if (r.mode == GameMode.ADVENTURE) R.string.retry else R.string.play_again), p, Modifier.fillMaxWidth(), icon = GameIcon.RESTART, onClick = onAgain)
             }
             VSpace(10)
-            NeonButton(stringResource(R.string.home), p, Modifier.fillMaxWidth(), primary = false, leading = "⌂", onClick = onHome)
+            NeonButton(stringResource(R.string.home), p, Modifier.fillMaxWidth(), primary = false, icon = GameIcon.HOME, onClick = onHome)
         }
     }
 }

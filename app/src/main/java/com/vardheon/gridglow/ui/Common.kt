@@ -248,6 +248,7 @@ fun NeonButton(
     height: Dp = 58.dp,
     leading: String? = null,
     colors: List<Color>? = null,
+    icon: GameIcon? = null,
     textColor: Color? = null,
     onClick: () -> Unit,
 ) {
@@ -283,7 +284,8 @@ fun NeonButton(
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (leading != null) { Text(leading, fontSize = 20.sp, color = textColor ?: (if (primary) p.ink else Color.White)); Spacer(Modifier.width(10.dp)) }
+                if (icon != null) { GameIconView(icon, 22.dp, tint = textColor ?: (if (primary) p.ink else Color.White), shadow = !primary); Spacer(Modifier.width(10.dp)) }
+                else if (leading != null) { Text(leading, fontSize = 20.sp, color = textColor ?: (if (primary) p.ink else Color.White)); Spacer(Modifier.width(10.dp)) }
                 Text(text, color = textColor ?: (if (primary) p.ink else Color.White), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, letterSpacing = 0.3.sp,
                     style = TextStyle(shadow = if (primary) Shadow(Color.White.copy(alpha = 0.5f), Offset(0f, 2f), 0f) else Shadow(Color.Black.copy(alpha = 0.4f), Offset(0f, 2f), 0f)))
             }
@@ -301,7 +303,7 @@ fun GlassCard(p: Palette, modifier: Modifier = Modifier, highlight: Boolean = fa
     val sc by animateFloatAsState(if (pressed) 0.97f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "gc")
     var m = modifier.graphicsLayer { scaleX = sc; scaleY = sc }.clip(shape)
         .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.04f))))
-        .border(if (highlight) 2.dp else 1.dp, if (highlight) Brush.linearGradient(listOf(p.accent, p.accent2)) else Brush.linearGradient(listOf(Color.White.copy(alpha = 0.25f), Color.White.copy(alpha = 0.06f))), shape)
+        .border(if (highlight) 2.dp else 1.dp, if (highlight) Brush.verticalGradient(listOf(Gold.light, Gold.mid, Gold.dark)) else Brush.linearGradient(listOf(Color.White.copy(alpha = 0.25f), Color.White.copy(alpha = 0.06f))), shape)
     if (onClick != null) m = m.clickable(src, null) { click(); onClick() }
     Column(m.padding(16.dp), content = content)
 }
@@ -310,32 +312,22 @@ fun GlassCard(p: Palette, modifier: Modifier = Modifier, highlight: Boolean = fa
 fun CoinChip(coins: Int, p: Palette, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val shown = remember { Animatable(coins.toFloat()) }
     LaunchedEffect(coins) { shown.animateTo(coins.toFloat(), tween(700)) }
-    var m = modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)).border(1.5.dp, Brush.horizontalGradient(listOf(p.gold, Color(0xFFFF9A3D))), CircleShape)
+    var m = modifier.clip(CircleShape).background(Brush.horizontalGradient(listOf(Color(0xFF2A1470), Color(0xFF3A1F8C)))).border(2.dp, Brush.horizontalGradient(listOf(Gold.light, Gold.dark)), CircleShape)
     if (onClick != null) m = m.clickable { click(); onClick() }
     Row(m.padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        CoinIcon(22.dp)
+        StarCoin(28.dp)
         Spacer(Modifier.width(6.dp))
-        Text("%,d".format(shown.value.toInt()), color = p.gold, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, fontFamily = Display)
+        Text("%,d".format(shown.value.toInt()), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, fontFamily = Display)
         if (onClick != null) {
             Spacer(Modifier.width(6.dp))
-            Box(Modifier.size(18.dp).clip(CircleShape).background(Color(0xFF7CFF6B)), contentAlignment = Alignment.Center) {
-                Text("+", color = p.ink, fontWeight = FontWeight.Black, fontSize = 14.sp)
-            }
+            Box(Modifier.size(22.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFF7CFF6B), Color(0xFF1FAA4B)))).border(1.5.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center) { GameIconView(GameIcon.COIN_PLUS, 12.dp) }
         }
     }
 }
 
 @Composable
-fun CoinIcon(size: Dp) {
-    Canvas(Modifier.size(size)) {
-        val r = this.size.minDimension / 2
-        drawCircle(Color(0xFFB36B00), r, center.copy(y = center.y + r * 0.08f))
-        drawCircle(Brush.linearGradient(listOf(Color(0xFFFFF0A0), Color(0xFFFFB800), Color(0xFFFF9500))), r * 0.94f)
-        drawCircle(Color(0xFFD98A00), r * 0.62f, style = Stroke(width = r * 0.13f))
-        drawRoundRect(Color(0xFFFFF6C8), Offset(center.x - r * 0.12f, center.y - r * 0.38f), Size(r * 0.24f, r * 0.76f), CornerRadius(r * 0.1f))
-        drawCircle(Color.White.copy(alpha = 0.7f), r * 0.16f, Offset(center.x - r * 0.4f, center.y - r * 0.42f))
-    }
-}
+fun CoinIcon(size: Dp) = StarCoin(size)
 
 @Composable
 fun GlowTitle(text: String, p: Palette, size: Int = 46) {
@@ -357,12 +349,13 @@ fun GlowTitle(text: String, p: Palette, size: Int = 46) {
 
 @Composable
 fun ScreenScaffold(title: String, p: Palette, onBack: () -> Unit, trailing: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
-    NeonBackground(p) {
+    MenuBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundIconButton("‹", p) { onBack() }
+                GlassIconButton(GameIcon.BACK, 44.dp) { onBack() }
                 Spacer(Modifier.width(12.dp))
-                Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Display, modifier = Modifier.weight(1f))
+                Text(title.uppercase(), fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp, modifier = Modifier.weight(1f),
+                    style = TextStyle(brush = Brush.verticalGradient(listOf(Gold.light, Gold.mid, Color(0xFFFF9A3D))), shadow = Shadow(Color(0xFF1A0B4D), Offset(0f, 3f), 0f)))
                 trailing()
                 Spacer(Modifier.width(4.dp))
             }
@@ -439,12 +432,12 @@ fun ModalCard(p: Palette, content: @Composable ColumnScope.() -> Unit) {
         Modifier.padding(22.dp).fillMaxWidth()
             .graphicsLayer { scaleX = sc.value; scaleY = sc.value; alpha = ((sc.value - 0.75f) / 0.25f).coerceIn(0f, 1f) }
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(p.bgTop.lighten(0.08f), p.bgBottom)))
+            .background(Brush.verticalGradient(listOf(Color(0xFF4A2A9E), Color(0xFF2A1470), Color(0xFF1C0D52))))
             .drawBehind {
                 drawCircle(Brush.radialGradient(listOf(p.accent.copy(alpha = 0.35f), Color.Transparent), Offset(size.width / 2, 0f), size.width * 0.7f),
                     size.width * 0.7f, Offset(size.width / 2, 0f))
             }
-            .border(2.dp, Brush.linearGradient(listOf(p.accent, p.accent2)), shape)
+            .border(3.dp, Brush.verticalGradient(listOf(Gold.light, Gold.mid, Gold.dark)), shape)
             .clickable(remember { MutableInteractionSource() }, null) {}
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

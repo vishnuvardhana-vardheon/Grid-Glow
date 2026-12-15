@@ -90,8 +90,8 @@ fun LevelsScreen(p: Palette, onBack: () -> Unit, onPlay: (Int) -> Unit) {
     LaunchedEffect(Unit) { listState.scrollToItem((Levels.COUNT - unlocked - 2).coerceAtLeast(0)) }
     ScreenScaffold(stringResource(R.string.journey), p, onBack, trailing = {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (prefs.winStreak >= 2) Text("🔥${prefs.winStreak}  ", color = Color(0xFFFF9A3D), fontWeight = FontWeight.Black, fontSize = 16.sp)
-            Text("★ ${prefs.totalStars()}", color = Color(0xFFFFC93C), fontWeight = FontWeight.Black, fontSize = 18.sp)
+            if (prefs.winStreak >= 2) { GameIconView(GameIcon.FIRE, 18.dp, tint = Color(0xFFFF9A3D)); Text("${prefs.winStreak}  ", color = Color(0xFFFF9A3D), fontWeight = FontWeight.Black, fontSize = 16.sp) }
+            GameIconView(GameIcon.STAR, 20.dp, tint = Color(0xFFFFC93C)); Text(" ${prefs.totalStars()}", color = Color(0xFFFFC93C), fontWeight = FontWeight.Black, fontSize = 18.sp)
         }
     }) {
         // Highest level at the top; the path winds down to level 1.
@@ -135,10 +135,10 @@ fun LevelsScreen(p: Palette, onBack: () -> Unit, onPlay: (Int) -> Unit) {
                                     .border(3.dp, if (open) Color.White else Color.White.copy(alpha = 0.15f), CircleShape)
                                     .clickable(enabled = open) { click(); onPlay(n) }, contentAlignment = Alignment.Center) {
                                     if (open) Text("$n", color = if (current) p.ink else Color.White, fontSize = if (current) 26.sp else 20.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
-                                    else Text("🔒", fontSize = 18.sp)
+                                    else GameIconView(GameIcon.LOCK, 22.dp, tint = Color.White.copy(alpha = 0.5f))
                                 }
-                                if (gem && open) Text("💎", fontSize = 16.sp, modifier = Modifier.align(Alignment.TopEnd))
-                                if (hard && open) Text("💀", fontSize = 14.sp, modifier = Modifier.align(Alignment.TopStart))
+                                if (gem && open) GameIconView(GameIcon.GEM, 20.dp, Modifier.align(Alignment.TopEnd), tint = Color(0xFF8FF3FF))
+                                if (hard && open) GameIconView(GameIcon.FIRE, 20.dp, Modifier.align(Alignment.TopStart), tint = Color(0xFFFF6B3D))
                             }
                             if (open && !current) Stars(stars, size = 13)
                             if (current) Text(stringResource(R.string.play).uppercase(), color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Black)
@@ -180,7 +180,7 @@ fun LeaderboardScreen(p: Palette, onBack: () -> Unit) {
         VSpace(12)
         if (!online.enabled || !signedIn) {
             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("🏆", fontSize = 64.sp)
+                Medallion(GameIcon.TROPHY, 96.dp, Jewel.EMERALD)
                 VSpace(12)
                 Text(stringResource(R.string.lb_offline), color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center)
                 VSpace(16)
@@ -199,13 +199,17 @@ fun LeaderboardScreen(p: Palette, onBack: () -> Unit) {
             list.isEmpty() -> Text(stringResource(R.string.lb_empty), color = Color.White.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth().padding(40.dp), textAlign = TextAlign.Center)
             else -> LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(list) { i, e ->
-                    val medal = when (i) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "${i + 1}" }
+                    val medalColor = when (i) { 0 -> Gold.mid; 1 -> Color(0xFFD8DEE9); 2 -> Color(0xFFE0915A); else -> null }
                     val shape = RoundedCornerShape(16.dp)
                     Row(Modifier.fillMaxWidth().clip(shape)
                         .background(if (e.isMe) p.accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
                         .border(1.dp, if (e.isMe) p.accent else Color.Transparent, shape)
                         .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(medal, color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp, modifier = Modifier.width(40.dp))
+                        Box(Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) {
+                            if (medalColor != null) Box(Modifier.size(34.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(medalColor.lighten(0.4f), medalColor))).border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                                contentAlignment = Alignment.Center) { Text("${i + 1}", color = Color(0xFF3A2A00), fontWeight = FontWeight.Black, fontSize = 16.sp) }
+                            else Text("${i + 1}", color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                        }
                         Text(if (e.isMe) "${e.name} (${stringResource(R.string.you)})" else e.name, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
                         Text("%,d".format(e.score), color = p.accent, fontWeight = FontWeight.Black)
                     }
@@ -245,7 +249,7 @@ fun ShopScreen(p: Palette, onBack: () -> Unit, onThemeChanged: (String) -> Unit)
                 }, onUnavailable = { Toast.makeText(ctx, R.string.ad_not_ready, Toast.LENGTH_SHORT).show() })
             }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("🎬", fontSize = 30.sp); Spacer(Modifier.width(12.dp))
+                    Medallion(GameIcon.VIDEO, 48.dp, Jewel.EMERALD); Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.free_coins), color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
                         Text(stringResource(R.string.watch_ad_coins, Economy.rewardedCoins), color = p.gold, fontWeight = FontWeight.Bold)
@@ -315,16 +319,16 @@ fun ShopScreen(p: Palette, onBack: () -> Unit, onThemeChanged: (String) -> Unit)
 
             SectionLabel(stringResource(R.string.power_ups), p)
             listOf(
-                Triple("💣", R.string.power_bomb, Economy.bombPrice) to { prefs.stockBomb += 1 },
-                Triple("🔄", R.string.power_rotate, Economy.rotatePrice) to { prefs.stockRotate += 1 },
-                Triple("🔀", R.string.power_shuffle, Economy.shufflePrice) to { prefs.stockShuffle += 1 },
-                Triple("↶", R.string.power_undo, Economy.undoPrice) to { prefs.stockUndo += 1 },
+                Triple(GameIcon.BOMB, R.string.power_bomb, Economy.bombPrice) to { prefs.stockBomb += 1 },
+                Triple(GameIcon.ROTATE, R.string.power_rotate, Economy.rotatePrice) to { prefs.stockRotate += 1 },
+                Triple(GameIcon.SHUFFLE, R.string.power_shuffle, Economy.shufflePrice) to { prefs.stockShuffle += 1 },
+                Triple(GameIcon.UNDO, R.string.power_undo, Economy.undoPrice) to { prefs.stockUndo += 1 },
             ).forEach { (info, grant) ->
                 val (icon, label, price) = info
                 val have = when (label) { R.string.power_bomb -> prefs.stockBomb; R.string.power_rotate -> prefs.stockRotate; R.string.power_undo -> prefs.stockUndo; else -> prefs.stockShuffle }
                 GlassCard(p, Modifier.fillMaxWidth().padding(bottom = 8.dp), onClick = { spend(price) { grant() } }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(icon, fontSize = 26.sp); Spacer(Modifier.width(12.dp))
+                        Medallion(icon, 46.dp, Jewel.SAPPHIRE); Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(label), color = Color.White, fontWeight = FontWeight.Black)
                             Text(stringResource(R.string.in_stock, have), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
@@ -348,13 +352,14 @@ fun ShopScreen(p: Palette, onBack: () -> Unit, onThemeChanged: (String) -> Unit)
                     "starter_bundle" -> stringResource(R.string.starter_desc)
                     else -> if (item.bombs > 0) stringResource(R.string.pack_bonus, item.bombs) else item.title
                 }
-                val icon = when (item.id) { "remove_ads" -> "🚫"; "starter_bundle" -> "🎁"; "coins_small" -> "💰"; "coins_medium" -> "🧰"; else -> "🏦" }
+                val icon = when (item.id) { "remove_ads" -> GameIcon.CLOSE; "starter_bundle" -> GameIcon.GIFT; "coins_small" -> GameIcon.STAR; "coins_medium" -> GameIcon.CHEST; else -> GameIcon.CROWN }
+                val jewel = when (item.id) { "remove_ads" -> Jewel.RUBY; "starter_bundle" -> Jewel.AMETHYST; "coins_small" -> Jewel.AMBER; "coins_medium" -> Jewel.SAPPHIRE; else -> Jewel.EMERALD }
                 GlassCard(p, Modifier.fillMaxWidth().padding(bottom = 8.dp), highlight = item.id == "starter_bundle" && !ownedOnce, onClick = {
                     if (ownedOnce) return@GlassCard
                     if (!app.billing.buy(activity, item.id)) Toast.makeText(ctx, R.string.store_unavailable, Toast.LENGTH_SHORT).show()
                 }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(icon, fontSize = 28.sp); Spacer(Modifier.width(12.dp))
+                        Medallion(icon, 48.dp, jewel); Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(title, color = Color.White, fontWeight = FontWeight.Black)
                             Text(desc, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
@@ -413,7 +418,7 @@ fun AchievementsScreen(p: Palette, onBack: () -> Unit) {
                 val got = prefs.isUnlocked(a.id)
                 GlassCard(p, Modifier.fillMaxWidth(), highlight = got) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (got) "🏆" else "🔒", fontSize = 26.sp)
+                        Medallion(if (got) GameIcon.MEDAL else GameIcon.LOCK, 48.dp, if (got) Jewel.AMBER else Jewel.AMETHYST)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(a.title, color = if (got) Color.White else Color.White.copy(alpha = 0.6f), fontWeight = FontWeight.Black)

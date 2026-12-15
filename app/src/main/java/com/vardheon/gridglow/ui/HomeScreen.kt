@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -85,173 +86,211 @@ fun HomeScreen(
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     val profile = remember(refresh, tick) { app.online.profile() }
-    var reward by remember(refresh) { mutableStateOf(Economy.pendingLoginReward(prefs)) }
+    val pending = remember(refresh, tick) { Economy.pendingLoginReward(prefs) }
+    var showDaily by remember(refresh) { mutableStateOf(Economy.pendingLoginReward(prefs) != null) }
     val coins = remember(refresh, tick) { prefs.coins }
     val saved = remember(refresh) { prefs.savedGame()?.let { runCatching { GameEngine.restore(it) }.getOrNull() } }
     var showWheel by remember { mutableStateOf(false) }
+    var showMissions by remember { mutableStateOf(false) }
+    var showChest by remember { mutableStateOf(false) }
     var burstKey by remember { mutableIntStateOf(0) }
     var treasure by remember { mutableStateOf<com.vardheon.gridglow.data.GemChest.Treasure?>(null) }
-    val missions = remember(refresh, tick) { Missions.today(prefs) }
     val badgeMissions = remember(refresh, tick) { Missions.unclaimedCount(prefs) }
     val wheelReady = remember(refresh, tick) { LuckyWheel.freeSpinReady(prefs) }
+    val chestReady = remember(refresh, tick) { com.vardheon.gridglow.data.GemChest.ready(prefs) }
+    var soundOn by remember { mutableStateOf(prefs.sound) }
 
-    NeonBackground(p) {
+    MenuBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            // ---- Top bar: avatar + level, coins
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).enter(0), verticalAlignment = Alignment.CenterVertically) {
-                val lvl = PlayerLevel.level(prefs.xp)
-                Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).clickable { click(); onNav("settings") }
-                    .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(38.dp).clip(CircleShape).background(Brush.linearGradient(listOf(p.accent, p.accent2))).border(2.dp, Color.White, CircleShape),
-                        contentAlignment = Alignment.Center) {
-                        Text((profile?.name?.firstOrNull() ?: 'G').uppercase(), color = p.ink, fontWeight = FontWeight.Black, fontSize = 18.sp, fontFamily = Display)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(profile?.name?.take(14) ?: stringResource(R.string.guest), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.player_level, lvl), color = p.gold, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                            Spacer(Modifier.width(6.dp))
-                            GlowBar(PlayerLevel.progress(prefs.xp), p, Modifier.width(64.dp), height = 6.dp, colors = listOf(p.gold, Color(0xFFFF9A3D)))
-                        }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
+            // ---- Top bar: profile, coins, sound, settings
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).enter(0), verticalAlignment = Alignment.CenterVertically) {
+                ProfileChip(profile?.name ?: stringResource(R.string.guest), PlayerLevel.level(prefs.xp), PlayerLevel.progress(prefs.xp), Modifier.weight(1f)) { onNav("settings") }
+                Spacer(Modifier.width(8.dp))
                 CoinChip(coins, p) { onNav("shop") }
+                Spacer(Modifier.width(8.dp))
+                GlassIconButton(if (soundOn) GameIcon.SOUND_ON else GameIcon.SOUND_OFF, 42.dp) {
+                    soundOn = !soundOn; prefs.sound = soundOn; prefs.music = soundOn
+                    app.sound.sfxEnabled = soundOn; app.sound.musicEnabled = soundOn
+                }
             }
 
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.enter(1)) { HeroCube(theme, 112) }
-                VSpace(4)
-                Box(Modifier.enter(2)) { GlowTitle("GRID GLOW", p, 44) }
-                VSpace(16)
-
-                // ---- Main play
-                val pulse by rememberInfiniteTransition(label = "play").animateFloat(1f, 1.04f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "p")
-                if (saved != null) {
-                    NeonButton("${stringResource(R.string.continue_game)}  ·  ${"%,d".format(saved.score)}", p, Modifier.fillMaxWidth().enter(3).graphicsLayer { scaleX = pulse; scaleY = pulse }, leading = "▶", height = 64.dp) { onPlay(saved.mode, true) }
-                    VSpace(10)
-                    NeonButton(stringResource(R.string.new_game), p, Modifier.fillMaxWidth().enter(4), primary = false, height = 52.dp) { prefs.saveGame(null); onPlay(GameMode.CLASSIC, false) }
-                } else {
-                    NeonButton(stringResource(R.string.play), p, Modifier.fillMaxWidth().enter(3).graphicsLayer { scaleX = pulse; scaleY = pulse }, leading = "▶", height = 68.dp) { onPlay(GameMode.CLASSIC, false) }
-                }
-                Text(stringResource(R.string.best, "%,d".format(prefs.best(GameMode.CLASSIC))), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-                VSpace(14)
-
-                // ---- Journey: the one clear "what's next" path
-                val next = prefs.unlockedLevel().coerceAtMost(com.vardheon.gridglow.game.Levels.COUNT)
-                JourneyCard(p, theme, next, prefs.totalStars(), Modifier.enter(5), onLevels)
-                VSpace(10)
-                // ---- Quick modes: compact, one tap
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.enter(6)) {
-                    val played = prefs.dailyKey == GameMode.todayKey()
-                    QuickMode("⚡", stringResource(R.string.mode_blitz), listOf(Color(0xFFFFC93C), Color(0xFFFF7A3D)), Modifier.weight(1f)) { onPlay(GameMode.BLITZ, false) }
-                    QuickMode("📅", stringResource(R.string.mode_daily), listOf(Color(0xFF2BD9FE), Color(0xFF6B7CFF)), Modifier.weight(1f), if (played) 0 else 1) { onPlay(GameMode.DAILY, false) }
-                    QuickMode("🏆", stringResource(R.string.weekly_event), listOf(Color(0xFFFF4FD8), Color(0xFF9B6BFF)), Modifier.weight(1f)) { onNav("leaderboard") }
-                }
-                VSpace(12)
-                // ---- Gem chest meter
-                GemChestCard(p, Modifier.enter(7)) { t ->
-                    treasure = t; burstKey++; tick++
-                }
-
-                // ---- Missions
-                SectionLabel(stringResource(R.string.missions), p)
-                GlassCard(p, Modifier.fillMaxWidth().enter(7)) {
-                    missions.forEach { m ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                val targetText = if (m.type == MissionType.SCORE || m.type == MissionType.BLITZ) "%,d".format(m.target) else "${m.target}"
-                                Text(stringResource(m.type.text, targetText), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                                VSpace(4)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    GlowBar(m.progress / m.target.toFloat(), p, Modifier.weight(1f), height = 8.dp)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("${m.progress.coerceAtMost(m.target)}/${m.target}".let { if (m.target >= 1000) "%,d".format(m.progress.coerceAtMost(m.target)) else it },
-                                        color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
-                                }
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            when {
-                                m.claimed -> Text("✓", color = Color(0xFF7CFF6B), fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.width(76.dp), textAlign = TextAlign.Center)
-                                m.done -> NeonButton("+${m.reward}", p, Modifier.width(76.dp), height = 38.dp, colors = listOf(Color(0xFFFFE680), Color(0xFFFFA800))) {
-                                    Missions.claim(prefs, m.slot); app.sound.play(Sfx.COIN); tick++; burstKey++
-                                }
-                                else -> Row(Modifier.width(76.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                                    CoinIcon(14.dp); Text(" ${m.reward}", color = p.gold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                }
-                            }
-                        }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                // ---- Hero row: left orbs | logo | right orbs
+                Box(Modifier.fillMaxWidth().height(262.dp)) {
+                    Column(Modifier.align(Alignment.TopStart).enter(1), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        JewelOrb(stringResource(R.string.orb_daily), GameIcon.GIFT, Jewel.RUBY, size = 60.dp, badge = if (pending != null) -1 else 0,
+                            motion = if (pending != null) OrbMotion.WIGGLE else OrbMotion.NONE) { showDaily = true }
+                        JewelOrb(stringResource(R.string.orb_spin), GameIcon.WHEEL, Jewel.AMETHYST, size = 60.dp, badge = if (wheelReady) -1 else 0,
+                            motion = if (wheelReady) OrbMotion.SPIN else OrbMotion.NONE) { showWheel = true }
+                        JewelOrb(stringResource(R.string.orb_chest), GameIcon.CHEST, Jewel.AMBER, size = 60.dp, badge = if (chestReady) -1 else 0,
+                            motion = if (chestReady) OrbMotion.BOUNCE else OrbMotion.NONE) { showChest = true }
                     }
-                    if (Missions.chestReady(prefs)) {
-                        VSpace(6)
-                        NeonButton(stringResource(R.string.claim_chest), p, Modifier.fillMaxWidth(), leading = "🎁", height = 46.dp) {
-                            val c = Missions.claimChest(prefs); app.sound.play(Sfx.WIN); tick++; burstKey++
-                            Toast.makeText(ctx, ctx.getString(R.string.coins_earned, c), Toast.LENGTH_SHORT).show()
-                        }
-                    } else Text(stringResource(R.string.chest_desc), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    Column(Modifier.align(Alignment.TopEnd).enter(1), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        JewelOrb(stringResource(R.string.orb_missions), GameIcon.TARGET, Jewel.SAPPHIRE, size = 60.dp, badge = badgeMissions,
+                            motion = if (badgeMissions > 0) OrbMotion.PULSE else OrbMotion.NONE) { showMissions = true }
+                        JewelOrb(stringResource(R.string.orb_ranks), GameIcon.TROPHY, Jewel.EMERALD, size = 60.dp) { onNav("leaderboard") }
+                        JewelOrb(stringResource(R.string.orb_awards), GameIcon.MEDAL, Jewel.TEAL, size = 60.dp) { onNav("achievements") }
+                    }
+                    Column(Modifier.align(Alignment.Center).enter(2), horizontalAlignment = Alignment.CenterHorizontally) {
+                        HeroCube(theme, 150)
+                    }
                 }
-                VSpace(16)
-            }
-
-            // ---- Bottom dock
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(26.dp)).background(Color.Black.copy(alpha = 0.35f)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp))
-                .padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                DockItem("🛒", stringResource(R.string.shop)) { onNav("shop") }
-                DockItem("🎡", stringResource(R.string.lucky_wheel), if (wheelReady) 1 else 0) { showWheel = true }
-                DockItem("🏅", stringResource(R.string.leaderboard)) { onNav("leaderboard") }
-                DockItem("🎖️", stringResource(R.string.achievements), badgeMissions.coerceAtMost(0)) { onNav("achievements") }
-                DockItem("⚙️", stringResource(R.string.settings)) { onNav("settings") }
+                Box(Modifier.offset(y = (-6).dp).enter(3)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Logo3D("GRID GLOW", 50)
+                        Ribbon(stringResource(R.string.block_puzzle), Modifier.padding(top = 4.dp))
+                    }
+                }
+                Column(Modifier.padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // ---- Primary action
+                    if (saved != null) {
+                        RoyalBanner(stringResource(R.string.continue_game), stringResource(R.string.score) + " " + "%,d".format(saved.score), GameIcon.PLAY, Jewel.RUBY,
+                            modifier = Modifier.enter(4)) { onPlay(saved.mode, true) }
+                    } else {
+                        RoyalBanner(stringResource(R.string.play), stringResource(R.string.best, "%,d".format(prefs.best(GameMode.CLASSIC))), GameIcon.BLOCKS, Jewel.RUBY,
+                            modifier = Modifier.enter(4)) { onPlay(GameMode.CLASSIC, false) }
+                    }
+                    VSpace(14)
+                    // ---- Mode tiles
+                    val next = prefs.unlockedLevel().coerceAtMost(com.vardheon.gridglow.game.Levels.COUNT)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.enter(5)) {
+                        RoyalTile(stringResource(R.string.journey), stringResource(R.string.level_n, next), GameIcon.MAP, Jewel.EMERALD, modifier = Modifier.weight(1f), onClick = onLevels)
+                        RoyalTile(stringResource(R.string.mode_blitz), stringResource(R.string.best, "%,d".format(prefs.best(GameMode.BLITZ))), GameIcon.BOLT, Jewel.SAPPHIRE, modifier = Modifier.weight(1f)) { onPlay(GameMode.BLITZ, false) }
+                    }
+                    VSpace(12)
+                    val played = prefs.dailyKey == GameMode.todayKey()
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.enter(6)) {
+                        RoyalTile(stringResource(R.string.mode_daily), if (played) stringResource(R.string.best, "%,d".format(prefs.dailyBest)) else stringResource(R.string.streak_days, prefs.dailyStreak),
+                            GameIcon.CALENDAR, Jewel.TEAL, height = 112.dp, modifier = Modifier.weight(1f), badge = if (played) 0 else 1) { onPlay(GameMode.DAILY, false) }
+                        RoyalTile(stringResource(R.string.weekly_event), stringResource(R.string.best, "%,d".format(if (prefs.weeklyKey == GameMode.weekKey()) prefs.weeklyBest else 0)),
+                            GameIcon.CROWN, Jewel.AMBER, height = 112.dp, modifier = Modifier.weight(1f)) { onNav("leaderboard") }
+                    }
+                    VSpace(14)
+                    // ---- Secondary pills
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.enter(7)) {
+                        RoyalPill(stringResource(R.string.shop), GameIcon.SHOP, Jewel.AMETHYST, modifier = Modifier.weight(1f)) { onNav("shop") }
+                        RoyalPill(stringResource(R.string.settings), GameIcon.GEAR, Jewel.AMBER, modifier = Modifier.weight(1f)) { onNav("settings") }
+                    }
+                }
             }
             BannerAd(app.ads)
         }
 
-        reward?.let { (day, amount) ->
-            DailyRewardDialog(p, day, amount, app.ads.rewardedReady,
-                onClaim = { doubled ->
-                    if (doubled) {
-                        app.ads.showRewarded(ctx as Activity, "daily_double", onReward = {
-                            Economy.claimLoginReward(prefs, true); app.sound.play(Sfx.COIN); tick++; reward = null; burstKey++
-                        }, onUnavailable = { Economy.claimLoginReward(prefs, false); tick++; reward = null })
-                    } else {
-                        Economy.claimLoginReward(prefs, false); app.sound.play(Sfx.COIN); tick++; reward = null; burstKey++
-                    }
-                })
-        }
+        if (showDaily) DailyRewardDialog(p, pending?.first ?: ((prefs.loginStreak - 1).coerceAtLeast(0) % 7), pending?.second ?: 0, app.ads.rewardedReady, claimed = pending == null,
+            onClose = { showDaily = false },
+            onClaim = { doubled ->
+                if (doubled) {
+                    app.ads.showRewarded(ctx as Activity, "daily_double", onReward = {
+                        Economy.claimLoginReward(prefs, true); app.sound.play(Sfx.COIN); tick++; showDaily = false; burstKey++
+                    }, onUnavailable = { Economy.claimLoginReward(prefs, false); tick++; showDaily = false; burstKey++ })
+                } else {
+                    Economy.claimLoginReward(prefs, false); app.sound.play(Sfx.COIN); tick++; showDaily = false; burstKey++
+                }
+            })
         if (showWheel) WheelDialog(p) { showWheel = false; tick++; burstKey++ }
+        if (showMissions) MissionsDialog(p, onClaimed = { tick++; burstKey++ }) { showMissions = false; tick++ }
+        if (showChest) ChestDialog(p, onOpened = { t -> showChest = false; treasure = t; tick++; burstKey++ }) { showChest = false }
         treasure?.let { t -> TreasureDialog(p, t) { treasure = null } }
         CoinBurst(burstKey)
     }
 }
 
+/** Avatar with gold ring, name, level medal and XP bar. */
 @Composable
-private fun ModeTile(p: Palette, icon: String, title: String, stat: String, colors: List<Color>, modifier: Modifier, onClick: () -> Unit) {
-    GlassCard(p, modifier.height(112.dp), onClick = onClick) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(colors))
-            .drawBehind { drawRoundRect(Color.White.copy(alpha = 0.3f), Offset(size.width * 0.1f, size.height * 0.08f), androidx.compose.ui.geometry.Size(size.width * 0.8f, size.height * 0.3f), androidx.compose.ui.geometry.CornerRadius(12f)) },
-            contentAlignment = Alignment.Center) { Text(icon, fontSize = 22.sp) }
-        Spacer(Modifier.weight(1f))
-        Text(title, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1)
-        Text(stat, color = colors.first(), fontSize = 12.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun DockItem(icon: String, label: String, badge: Int = 0, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp).clip(RoundedCornerShape(16.dp)).clickable { click(); onClick() }.padding(vertical = 2.dp)) {
-        Box {
-            Text(icon, fontSize = 24.sp, modifier = Modifier.padding(4.dp))
-            if (badge > 0) Badge(badge, Modifier.align(Alignment.TopEnd))
+private fun ProfileChip(name: String, level: Int, progress: Float, modifier: Modifier, onClick: () -> Unit) {
+    Row(modifier.clip(RoundedCornerShape(40.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF2A1470), Color(0xFF3A1F8C))))
+        .border(2.dp, Brush.horizontalGradient(listOf(Gold.light, Gold.dark)), RoundedCornerShape(40.dp))
+        .clickable { click(); onClick() }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(Gold.rim).padding(2.5.dp).clip(CircleShape)
+            .background(Brush.linearGradient(listOf(Color(0xFFB57BFF), Color(0xFFFF4FD8)))), contentAlignment = Alignment.Center) {
+            Text(name.first().uppercase(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, fontFamily = Display)
         }
-        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, maxLines = 1, textAlign = TextAlign.Center)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GameIconView(GameIcon.MEDAL, 14.dp, tint = Gold.mid)
+                Text(" ${stringResource(R.string.player_level, level).uppercase()}", color = Gold.mid, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                Spacer(Modifier.width(6.dp))
+                GlowBar(progress, p = Palette.from(com.vardheon.gridglow.render.Themes.NEON), modifier = Modifier.weight(1f), height = 6.dp, colors = listOf(Gold.light, Gold.mid))
+            }
+        }
     }
 }
 
 @Composable
-private fun DailyRewardDialog(p: Palette, day: Int, amount: Int, adReady: Boolean, onClaim: (Boolean) -> Unit) {
+private fun MissionsDialog(p: Palette, onClaimed: () -> Unit, onClose: () -> Unit) {
+    val app = GridGlowApp.instance
+    val prefs = app.prefs
+    var tick by remember { mutableIntStateOf(0) }
+    val missions = remember(tick) { Missions.today(prefs) }
+    Dim(onClose) {
+        ModalCard(p) {
+            Medallion(GameIcon.TARGET, 64.dp, Jewel.SAPPHIRE)
+            VSpace(8)
+            GlowTitle(stringResource(R.string.missions), p, 28)
+            VSpace(12)
+            missions.forEach { m ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.07f)).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        val targetText = if (m.type == MissionType.SCORE || m.type == MissionType.BLITZ) "%,d".format(m.target) else "${m.target}"
+                        Text(stringResource(m.type.text, targetText), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                        VSpace(6)
+                        GlowBar(m.progress / m.target.toFloat(), p, Modifier.fillMaxWidth(), height = 8.dp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    when {
+                        m.claimed -> Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2BAA6B)), contentAlignment = Alignment.Center) { GameIconView(GameIcon.CHECK, 22.dp) }
+                        m.done -> NeonButton("+${m.reward}", p, Modifier.width(84.dp), height = 40.dp, colors = listOf(Color(0xFFFFE680), Color(0xFFFFA800))) {
+                            Missions.claim(prefs, m.slot); app.sound.play(Sfx.COIN); tick++; onClaimed()
+                        }
+                        else -> Row(verticalAlignment = Alignment.CenterVertically) { StarCoin(18.dp); Text(" ${m.reward}", color = p.gold, fontWeight = FontWeight.Black) }
+                    }
+                }
+            }
+            VSpace(8)
+            if (Missions.chestReady(prefs)) {
+                NeonButton(stringResource(R.string.claim_chest), p, Modifier.fillMaxWidth(), height = 50.dp) {
+                    Missions.claimChest(prefs); app.sound.play(Sfx.WIN); tick++; onClaimed()
+                }
+            } else Text(stringResource(R.string.chest_desc), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.close), color = Color.White.copy(alpha = 0.7f), modifier = Modifier.clickable { click(); onClose() }.padding(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun ChestDialog(p: Palette, onOpened: (com.vardheon.gridglow.data.GemChest.Treasure) -> Unit, onClose: () -> Unit) {
+    val prefs = GridGlowApp.instance.prefs
+    val ready = com.vardheon.gridglow.data.GemChest.ready(prefs)
+    val wobble by rememberInfiniteTransition(label = "chest").animateFloat(-8f, 8f, infiniteRepeatable(tween(240), RepeatMode.Reverse), label = "w")
+    Dim(onClose) {
+        ModalCard(p) {
+            Box(Modifier.graphicsLayer { rotationZ = if (ready) wobble else 0f }) { Medallion(GameIcon.CHEST, 96.dp, Jewel.AMBER) }
+            VSpace(10)
+            GlowTitle(stringResource(R.string.gem_chest), p, 28)
+            VSpace(8)
+            Text(stringResource(R.string.chest_info), color = Color.White.copy(alpha = 0.75f), textAlign = TextAlign.Center, fontSize = 14.sp)
+            VSpace(14)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GameIconView(GameIcon.GEM, 22.dp, tint = Color(0xFF8FF3FF))
+                Spacer(Modifier.width(8.dp))
+                GlowBar(com.vardheon.gridglow.data.GemChest.progress(prefs), p, Modifier.weight(1f), colors = listOf(Color(0xFF8FF3FF), Color(0xFF2B8CFF)), height = 14.dp)
+                Text("  ${prefs.gemChest.coerceAtMost(com.vardheon.gridglow.data.GemChest.SIZE)}/${com.vardheon.gridglow.data.GemChest.SIZE}", color = Color.White, fontWeight = FontWeight.Black)
+            }
+            VSpace(18)
+            if (ready) NeonButton(stringResource(R.string.tap_to_open), p, Modifier.fillMaxWidth(), icon = GameIcon.CHEST) {
+                com.vardheon.gridglow.data.GemChest.open(prefs)?.let { GridGlowApp.instance.sound.play(Sfx.CHEST); onOpened(it) }
+            } else NeonButton(stringResource(R.string.close), p, Modifier.fillMaxWidth(), primary = false, onClick = onClose)
+        }
+    }
+}
+
+@Composable
+private fun DailyRewardDialog(p: Palette, day: Int, amount: Int, adReady: Boolean, claimed: Boolean = false, onClose: () -> Unit = {}, onClaim: (Boolean) -> Unit) {
     val rewards = Economy.loginRewards
-    Dim(null) {
+    Dim(if (claimed) onClose else null) {
         ModalCard(p) {
             GlowTitle(stringResource(R.string.daily_reward_title), p, 30)
             VSpace(6)
@@ -262,7 +301,7 @@ private fun DailyRewardDialog(p: Palette, day: Int, amount: Int, adReady: Boolea
                     for (col in 0 until 4) {
                         val i = row * 4 + col
                         if (i > 6) { Spacer(Modifier.weight(1f)); continue }
-                        val past = i < day; val today = i == day
+                        val past = i < day || (claimed && i == day); val today = i == day && !claimed
                         val shape = RoundedCornerShape(16.dp)
                         val glow by rememberInfiniteTransition(label = "d$i").animateFloat(0.9f, 1.06f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "g")
                         Column(
@@ -272,17 +311,25 @@ private fun DailyRewardDialog(p: Palette, day: Int, amount: Int, adReady: Boolea
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                         ) {
                             Text(stringResource(R.string.daily_reward_day, i + 1), fontSize = 10.sp, color = if (today) p.ink else Color.White.copy(alpha = 0.7f), fontWeight = FontWeight.Bold)
-                            Text(if (past) "✓" else if (i == 6) "🎁" else "🪙", fontSize = 20.sp)
+                            when {
+                                past -> GameIconView(GameIcon.CHECK, 22.dp, tint = Color(0xFF7CFF6B))
+                                i == 6 -> GameIconView(GameIcon.GIFT, 24.dp, tint = if (today) p.ink else Color(0xFFFF7AA2))
+                                else -> StarCoin(22.dp)
+                            }
                             Text("${rewards[i]}", fontSize = 13.sp, fontWeight = FontWeight.Black, color = if (today) p.ink else p.gold)
                         }
                     }
                 }
             }
             VSpace(18)
-            NeonButton("${stringResource(R.string.claim)}  +$amount", p, Modifier.fillMaxWidth()) { onClaim(false) }
-            if (adReady) {
+            if (claimed) {
+                Text(stringResource(R.string.come_back_reward), color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center)
+                VSpace(10)
+                NeonButton(stringResource(R.string.close), p, Modifier.fillMaxWidth(), primary = false, onClick = onClose)
+            } else NeonButton("${stringResource(R.string.claim)}  +$amount", p, Modifier.fillMaxWidth(), icon = GameIcon.GIFT) { onClaim(false) }
+            if (adReady && !claimed) {
                 VSpace(8)
-                NeonButton(stringResource(R.string.claim_double), p, Modifier.fillMaxWidth(), primary = false, leading = "▶") { onClaim(true) }
+                NeonButton(stringResource(R.string.claim_double), p, Modifier.fillMaxWidth(), primary = false, icon = GameIcon.VIDEO) { onClaim(true) }
             }
         }
     }
@@ -337,7 +384,16 @@ private fun WheelDialog(p: Palette, onClose: () -> Unit) {
                                 color = android.graphics.Color.parseColor("#1A0F3A"); textSize = r * 0.16f; textAlign = android.graphics.Paint.Align.CENTER
                                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                             }
-                            drawContext.canvas.nativeCanvas.drawText(pr.label, center.x, center.y - r * 0.62f, paint)
+                            val ic = when (pr) { WheelPrize.BOMB -> GameIcon.BOMB; WheelPrize.UNDO -> GameIcon.UNDO; WheelPrize.ROTATE -> GameIcon.ROTATE; else -> null }
+                            if (ic == null) drawContext.canvas.nativeCanvas.drawText(pr.label, center.x, center.y - r * 0.62f, paint)
+                            else {
+                                val isz = r * 0.3f
+                                drawContext.transform.translate(center.x - isz / 2, center.y - r * 0.72f - isz / 2)
+                                drawContext.transform.scale(isz / size.width, isz / size.height, Offset.Zero)
+                                drawIcon(ic, Color(0xFF1A0F3A))
+                                drawContext.transform.scale(size.width / isz, size.height / isz, Offset.Zero)
+                                drawContext.transform.translate(-(center.x - isz / 2), -(center.y - r * 0.72f - isz / 2))
+                            }
                         }
                     }
                     drawCircle(Color.White, r, style = androidx.compose.ui.graphics.drawscope.Stroke(8f))
@@ -356,13 +412,17 @@ private fun WheelDialog(p: Palette, onClose: () -> Unit) {
             }
             VSpace(12)
             won?.let { w ->
-                Text("${stringResource(R.string.you_won)}  ${w.label}${if (w.coins > 0) " 🪙" else ""}", color = p.gold, fontSize = 22.sp, fontWeight = FontWeight.Black, fontFamily = Display)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${stringResource(R.string.you_won)}  ", color = p.gold, fontSize = 22.sp, fontWeight = FontWeight.Black, fontFamily = Display)
+                    if (w.coins > 0) { Text(w.label, color = p.gold, fontSize = 22.sp, fontWeight = FontWeight.Black, fontFamily = Display); Spacer(Modifier.width(6.dp)); StarCoin(24.dp) }
+                    else GameIconView(when (w) { WheelPrize.BOMB -> GameIcon.BOMB; WheelPrize.UNDO -> GameIcon.UNDO; else -> GameIcon.ROTATE }, 28.dp)
+                }
                 VSpace(8)
             }
             when {
                 spinning -> Text("…", color = Color.White, fontSize = 22.sp)
-                free -> NeonButton(stringResource(R.string.spin_free), p, Modifier.fillMaxWidth(), leading = "🎡") { LuckyWheel.useFree(prefs); spin() }
-                adLeft > 0 -> NeonButton(stringResource(R.string.spin_ad, adLeft), p, Modifier.fillMaxWidth(), primary = false, leading = "▶") {
+                free -> NeonButton(stringResource(R.string.spin_free), p, Modifier.fillMaxWidth(), icon = GameIcon.WHEEL) { LuckyWheel.useFree(prefs); spin() }
+                adLeft > 0 -> NeonButton(stringResource(R.string.spin_ad, adLeft), p, Modifier.fillMaxWidth(), primary = false, icon = GameIcon.VIDEO) {
                     app.ads.showRewarded(ctx as Activity, "wheel", onReward = { LuckyWheel.useAd(prefs); spin() },
                         onUnavailable = { Toast.makeText(ctx, R.string.ad_not_ready, Toast.LENGTH_SHORT).show() })
                 }
@@ -373,80 +433,6 @@ private fun WheelDialog(p: Palette, onClose: () -> Unit) {
     }
 }
 
-
-@Composable
-private fun JourneyCard(p: Palette, theme: GameTheme, next: Int, stars: Int, modifier: Modifier, onClick: () -> Unit) {
-    val time = rememberTime()
-    GlassCard(p, modifier.fillMaxWidth(), highlight = true, onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.journey).uppercase(), color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                Text(stringResource(R.string.level_n, next), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
-                val goal = com.vardheon.gridglow.game.Levels.goal(next)
-                Text(if (goal == com.vardheon.gridglow.game.LevelGoal.GEMS) stringResource(R.string.goal_gems, com.vardheon.gridglow.game.Levels.gemTarget(next))
-                     else stringResource(R.string.target, "%,d".format(com.vardheon.gridglow.game.Levels.target(next))),
-                    color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-                Text("★ $stars", color = p.gold, fontSize = 14.sp, fontWeight = FontWeight.Black)
-            }
-            // Mini path preview: 4 nodes climbing to the current level.
-            Canvas(Modifier.size(width = 120.dp, height = 84.dp)) {
-                val t = time.value
-                val pts = List(4) { i -> Offset(size.width * (0.12f + i * 0.26f), size.height * (0.85f - i * 0.22f) + kotlin.math.sin(i * 1.7f) * 6f) }
-                for (i in 0 until 3) {
-                    val a = pts[i]; val b = pts[i + 1]
-                    for (k in 0..6) { val f = k / 6f; drawCircle(Color.White.copy(alpha = 0.35f), 2.2f, Offset(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)) }
-                }
-                pts.forEachIndexed { i, o ->
-                    val done = i < 3
-                    val r = if (done) 10f else 15f + 2f * kotlin.math.sin(t * 4f)
-                    if (!done) drawCircle(p.accent.copy(alpha = 0.3f), r * 1.8f, o)
-                    drawCircle(if (done) Color(theme.blocks[i]) else Color.White, r, o)
-                    drawCircle(Color.White.copy(alpha = 0.6f), r * 0.35f, Offset(o.x - r * 0.3f, o.y - r * 0.3f))
-                }
-            }
-            Text("›", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-private fun QuickMode(icon: String, label: String, colors: List<Color>, modifier: Modifier, badge: Int = 0, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    Box(modifier) {
-        Column(Modifier.fillMaxWidth().clip(shape).background(Brush.verticalGradient(listOf(colors.first().copy(alpha = 0.35f), colors.last().copy(alpha = 0.18f))))
-            .border(1.5.dp, Brush.linearGradient(colors), shape).clickable { click(); onClick() }.padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(icon, fontSize = 26.sp)
-            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        }
-        if (badge > 0) Badge(badge, Modifier.align(Alignment.TopEnd))
-    }
-}
-
-@Composable
-private fun GemChestCard(p: Palette, modifier: Modifier, onOpened: (com.vardheon.gridglow.data.GemChest.Treasure) -> Unit) {
-    val prefs = GridGlowApp.instance.prefs
-    var tick by remember { mutableIntStateOf(0) }
-    val ready = remember(tick) { com.vardheon.gridglow.data.GemChest.ready(prefs) }
-    val prog = remember(tick) { com.vardheon.gridglow.data.GemChest.progress(prefs) }
-    val wobble by rememberInfiniteTransition(label = "chest").animateFloat(-8f, 8f, infiniteRepeatable(tween(260), RepeatMode.Reverse), label = "w")
-    GlassCard(p, modifier.fillMaxWidth(), highlight = ready, onClick = if (ready) ({
-        com.vardheon.gridglow.data.GemChest.open(prefs)?.let { GridGlowApp.instance.sound.play(Sfx.CHEST); onOpened(it) }; tick++
-    }) else null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("🧰", fontSize = 34.sp, modifier = Modifier.graphicsLayer { rotationZ = if (ready) wobble else 0f })
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.gem_chest), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                VSpace(4)
-                GlowBar(prog, p, Modifier.fillMaxWidth(), colors = listOf(Color(0xFF8FF3FF), Color(0xFF2B8CFF)), height = 10.dp)
-                VSpace(2)
-                Text(if (ready) stringResource(R.string.tap_to_open) else "💎 ${prefs.gemChest.coerceAtMost(com.vardheon.gridglow.data.GemChest.SIZE)}/${com.vardheon.gridglow.data.GemChest.SIZE}",
-                    color = if (ready) p.gold else Color.White.copy(alpha = 0.6f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
 
 /** Chest-opening reveal: lid pop, light rays, reward list. */
 @Composable
@@ -468,15 +454,15 @@ private fun TreasureDialog(p: Palette, t: com.vardheon.gridglow.data.GemChest.Tr
                         }
                     }
                 }
-                Text("🧰", fontSize = 72.sp, modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value })
+                Box(Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }) { Medallion(GameIcon.CHEST, 100.dp, Jewel.AMBER) }
             }
             GlowTitle(stringResource(R.string.you_won), p, 30)
             VSpace(10)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RewardPill("🪙", "+${t.coins}", p.gold)
-                if (t.bombs > 0) RewardPill("💣", "+${t.bombs}", Color.White)
-                if (t.undos > 0) RewardPill("↶", "+${t.undos}", Color.White)
-                if (t.rotates > 0) RewardPill("🔄", "+${t.rotates}", Color.White)
+                RewardPill(null, "+${t.coins}", p.gold)
+                if (t.bombs > 0) RewardPill(GameIcon.BOMB, "+${t.bombs}", Color.White)
+                if (t.undos > 0) RewardPill(GameIcon.UNDO, "+${t.undos}", Color.White)
+                if (t.rotates > 0) RewardPill(GameIcon.ROTATE, "+${t.rotates}", Color.White)
             }
             VSpace(18)
             NeonButton(stringResource(R.string.claim), p, Modifier.fillMaxWidth(), onClick = onClose)
@@ -485,9 +471,9 @@ private fun TreasureDialog(p: Palette, t: com.vardheon.gridglow.data.GemChest.Tr
 }
 
 @Composable
-private fun RewardPill(icon: String, text: String, color: Color) {
+private fun RewardPill(icon: GameIcon?, text: String, color: Color) {
     Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, fontSize = 18.sp); Spacer(Modifier.width(4.dp))
+        if (icon == null) StarCoin(20.dp) else GameIconView(icon, 20.dp); Spacer(Modifier.width(4.dp))
         Text(text, color = color, fontWeight = FontWeight.Black, fontSize = 16.sp)
     }
 }

@@ -154,11 +154,11 @@
     <string name="close">बंद करें</string>
     <string name="level_up">लेवल अप!</string>
     <string name="power_undo">वापस</string>
-    <string name="streak_bonus">🔥 लगातार %1$d जीत! बोनस बम मिला</string>
-    <string name="to_beat_best">🎯 बेस्ट तोड़ने के लिए %1$s और</string>
+    <string name="streak_bonus">लगातार %1$d जीत! बोनस बम मिला</string>
+    <string name="to_beat_best">बेस्ट तोड़ने के लिए %1$s और</string>
     <string name="goal_gems">%1$d जेम इकट्ठा करें</string>
     <string name="near_miss">बहुत करीब! बेस्ट से सिर्फ़ %1$s अंक दूर। एक बार और?</string>
-    <string name="win_streak">🔥 लगातार %1$d जीत</string>
+    <string name="win_streak">लगातार %1$d जीत</string>
     <string name="journey">सफ़र</string>
     <string name="gem_chest">जेम चेस्ट</string>
     <string name="tap_to_open">भर गया! खोलने के लिए टैप करें</string>
@@ -168,4 +168,13 @@
     <string name="style_neon">नियॉन</string>
     <string name="style_crystal">क्रिस्टल</string>
     <string name="mission_gems">%1$s जेम इकट्ठा करें</string>
+    <string name="orb_daily">रोज़</string>
+    <string name="orb_spin">स्पिन</string>
+    <string name="orb_chest">चेस्ट</string>
+    <string name="orb_missions">मिशन</string>
+    <string name="orb_ranks">रैंक</string>
+    <string name="orb_awards">अवॉर्ड</string>
+    <string name="block_puzzle">ब्लॉक पज़ल</string>
+    <string name="chest_info">खेलते हुए जेम इकट्ठा करें। 15 जेम से खज़ाना खुलता है।</string>
+    <string name="come_back_reward">आज का इनाम मिल गया। अगला इनाम कल!</string>
 </resources>
