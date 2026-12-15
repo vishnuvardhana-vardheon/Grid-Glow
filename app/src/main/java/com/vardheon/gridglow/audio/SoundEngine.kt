@@ -16,7 +16,7 @@ import kotlin.math.sin
 import kotlin.math.tanh
 import kotlin.random.Random
 
-enum class Sfx { PICK, PLACE, INVALID, BOMB, GAME_OVER, NEW_BEST, CLICK, COIN, POWER, TICK, ACHIEVE, ROTATE, WHOOSH, SHATTER, BASS_HIT, LEVEL_UP, SPIN_TICK, WIN, UNDO, HINT, SWOOSH_UI }
+enum class Sfx { PICK, PLACE, INVALID, BOMB, GAME_OVER, NEW_BEST, CLICK, COIN, POWER, TICK, ACHIEVE, ROTATE, WHOOSH, SHATTER, BASS_HIT, LEVEL_UP, SPIN_TICK, WIN, UNDO, HINT, SWOOSH_UI, GEM, FEVER, CHEST }
 
 enum class MusicMood { MENU, GAME }
 
@@ -72,6 +72,9 @@ class SoundEngine(private val context: Context) {
             ids[Sfx.WIN] = reg("win") { chord(doubleArrayOf(523.25, 659.25, 783.99, 1046.5), 1.4f) }
             ids[Sfx.UNDO] = reg("undo") { sweep(1400f, 350f, 0.3f) }
             ids[Sfx.HINT] = reg("hint") { melody(floatArrayOf(1319f, 1760f), 0.08f, 0.35f) }
+            ids[Sfx.GEM] = reg("gem") { layer(melody(floatArrayOf(1568f, 2093f, 2637f), 0.05f, 0.5f), noiseBurst(0.2f, 0.05f, 0.95f)) }
+            ids[Sfx.FEVER] = reg("fever") { layer(sweep(200f, 2400f, 0.6f), chord(doubleArrayOf(523.25, 659.25, 783.99, 1046.5, 1318.5), 1.3f), bassHit()) }
+            ids[Sfx.CHEST] = reg("chest") { layer(thock(), melody(floatArrayOf(523f, 784f, 1047f, 1568f, 2093f, 2637f), 0.06f, 0.6f), noiseBurst(0.5f, 0.08f, 0.9f)) }
             for (k in 0 until 8) clearIds[k] = reg("clear$k") { chime(k) }
             loaded = true
         }.start()
@@ -286,6 +289,9 @@ class SoundEngine(private val context: Context) {
 
     fun stopMusic() { music?.stop(); music = null }
 
+    /** Fever layer: doubles the arpeggio rate and opens the filter fully. */
+    fun setFever(on: Boolean) { music?.fever = on }
+
     fun release() { stopMusic(); pool.release() }
 }
 
@@ -297,6 +303,7 @@ private class MusicSynth {
     private val sr = 32000
     @Volatile private var running = false
     @Volatile var mood = MusicMood.MENU
+    @Volatile var fever = false
     @Volatile private var target = 0f
     private var thread: Thread? = null
     private val table = FloatArray(4096) { sin(2 * PI * it / 4096).toFloat() }
@@ -348,6 +355,7 @@ private class MusicSynth {
                 // Mood change: fade out, switch, fade in.
                 if (mood != curMood) { moodFade -= 1f / (sr * 0.8f); if (moodFade <= 0f) { curMood = mood; moodFade = 0f; n = 0 } }
                 else if (moodFade < 1f) moodFade = (moodFade + 1f / (sr * 1.2f)).coerceAtMost(1f)
+                if (fever) target = 1f
                 intensity += (target - intensity) * 0.00002f
                 target *= 0.999992f
 
@@ -360,7 +368,7 @@ private class MusicSynth {
                 if (onStep) {
                     val s16 = (step % 16).toInt()
                     if (game) {
-                        if (s16 % 2 == 0) { arpF = midi(chord[arp[(s16 / 2) % 8]] + 12 + if (intensity > 0.5f && s16 % 4 == 2) 12 else 0); arpEnv = 0.45f + 0.5f * intensity }
+                        if (s16 % 2 == 0 || fever) { arpF = midi(chord[arp[(s16 / (if (fever) 1 else 2)) % 8]] + 12 + if ((intensity > 0.5f && s16 % 4 == 2) || fever && s16 % 2 == 1) 12 else 0); arpEnv = 0.45f + 0.5f * intensity }
                         if (s16 % 4 == 0) { kickT = 0f; kickPh = 0.0 }
                         if (s16 % 4 == 2 || (intensity > 0.3f && s16 % 2 == 1)) hatEnv = 0.18f + 0.25f * intensity
                         val bp = bassPattern[(s16 / 2) % 8]

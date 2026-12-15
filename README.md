@@ -19,6 +19,15 @@ Drag pieces onto an 8×8 board, fill rows and columns to clear them, and chain c
 **First launch**
 - Animated sign-in screen: a 3D block cube assembles and tumbles. **Continue with Google** (Firebase Auth), or **Play as guest** (kept so Play reviewers and offline players can always get in)
 
+**v3: engagement and clarity**
+- **Gems**: sparkling collectibles inside pieces. Clear their line to collect them (+25 pts each), and they fly into the HUD. Every 15 gems fills a **gem chest** with a variable treasure (usually good, sometimes great)
+- **Fever mode**: a ×5 combo triggers FEVER ×2 for 5 moves, with a golden board, rainbow frame and a faster music layer
+- **Adventure v3**: a winding **Journey map**, gem-goal levels every third level, a "roller coaster" difficulty curve (a spike every 5th level, then a breather), automatically easier retries after repeated failures, and a **win streak** that grants a bonus bomb at 3+ wins
+- **Goal gradient**: a live "🎯 N to beat your best" tracker and a near-miss result ("So close! Only N points…")
+- **Hands-on coaching**: an animated hand demonstrates the first move on the real board, with no text walls
+- **Block styles** (cosmetics): Glossy, Jelly, Neon, Crystal, with live previews in the shop
+- **Simpler home**: one primary Play button, a single Journey card for "what's next", three one-tap modes, then the chest and missions. Rewards burst as coins that fly into your balance
+
 **Progression (v2)**
 - **Undo** and **Hint** power-ups. The hint uses a solver that ranks moves by line clears, edge contact and holes left. New players get free auto-hints after 12 s idle
 - **Daily missions**: 3 per day (easy, medium, hard) with coin rewards and a bonus chest

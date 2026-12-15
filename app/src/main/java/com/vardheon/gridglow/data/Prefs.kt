@@ -115,5 +115,19 @@ class Prefs(context: Context) {
     fun str(key: String, def: String = "") = sp.getString(key, def) ?: def
     fun setStr(key: String, v: String) = sp.edit { putString(key, v) }
 
+    // v3: gems, chest, styles, adventure streak and adaptive difficulty
+    var gemsTotal: Int
+        get() = sp.getInt("gems_total", 0); set(v) = sp.edit { putInt("gems_total", v) }
+    var gemChest: Int
+        get() = sp.getInt("gem_chest", 0); set(v) = sp.edit { putInt("gem_chest", v) }
+    var blockStyle: String
+        get() = sp.getString("block_style", "gloss")!!; set(v) = sp.edit { putString("block_style", v) }
+    fun ownsStyle(id: String) = id == "gloss" || sp.getBoolean("style_$id", false)
+    fun grantStyle(id: String) = sp.edit { putBoolean("style_$id", true) }
+    fun levelFails(n: Int) = sp.getInt("fails_$n", 0)
+    fun setLevelFails(n: Int, v: Int) = sp.edit { putInt("fails_$n", v) }
+    var winStreak: Int
+        get() = sp.getInt("win_streak", 0); set(v) = sp.edit { putInt("win_streak", v) }
+
     fun highestBest(): Int = GameMode.entries.maxOf { best(it) }
 }

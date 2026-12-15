@@ -18,6 +18,12 @@ object Economy {
         "aurora" -> 600; "sunset" -> 900; "candy" -> 1200; "emerald" -> 1500; "frost" -> 2000; else -> 1000
     }
 
+    val styles = listOf("gloss", "jelly", "neon", "crystal")
+    fun stylePrice(id: String): Int = when (id) {
+        "gloss" -> 0
+        else -> RemoteSettings.long("price_style_$id", when (id) { "jelly" -> 800L; "neon" -> 1200L; else -> 1800L }).toInt()
+    }
+
     val bombPrice get() = RemoteSettings.long("price_bomb", 120).toInt()
     val rotatePrice get() = RemoteSettings.long("price_rotate", 80).toInt()
     val shufflePrice get() = RemoteSettings.long("price_shuffle", 100).toInt()

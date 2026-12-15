@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -83,26 +85,65 @@ import kotlinx.coroutines.launch
 fun LevelsScreen(p: Palette, onBack: () -> Unit, onPlay: (Int) -> Unit) {
     val prefs = GridGlowApp.instance.prefs
     val unlocked = prefs.unlockedLevel()
-    ScreenScaffold(stringResource(R.string.mode_adventure), p, onBack, trailing = {
-        Text("★ ${prefs.totalStars()}", color = Color(0xFFFFC93C), fontWeight = FontWeight.Black, fontSize = 18.sp)
+    val time = rememberTime()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(Unit) { listState.scrollToItem((Levels.COUNT - unlocked - 2).coerceAtLeast(0)) }
+    ScreenScaffold(stringResource(R.string.journey), p, onBack, trailing = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (prefs.winStreak >= 2) Text("🔥${prefs.winStreak}  ", color = Color(0xFFFF9A3D), fontWeight = FontWeight.Black, fontSize = 16.sp)
+            Text("★ ${prefs.totalStars()}", color = Color(0xFFFFC93C), fontWeight = FontWeight.Black, fontSize = 18.sp)
+        }
     }) {
-        LazyVerticalGrid(GridCells.Fixed(4), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items((1..Levels.COUNT).toList()) { n ->
+        // Highest level at the top; the path winds down to level 1.
+        LazyColumn(state = listState, contentPadding = PaddingValues(vertical = 24.dp)) {
+            items((Levels.COUNT downTo 1).toList()) { n ->
                 val open = n <= unlocked
-                val stars = prefs.levelStars(n)
                 val current = n == unlocked
-                val shape = RoundedCornerShape(18.dp)
-                Column(
-                    Modifier.aspectRatio(0.9f).clip(shape)
-                        .background(if (current) Brush.linearGradient(listOf(p.accent, p.accent2)) else Brush.linearGradient(listOf(Color.White.copy(alpha = if (open) 0.12f else 0.04f), Color.White.copy(alpha = 0.03f))))
-                        .border(1.dp, if (current) Color.White else Color.White.copy(alpha = if (open) 0.2f else 0.06f), shape)
-                        .clickable(enabled = open) { click(); onPlay(n) },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    if (open) {
-                        Text("$n", color = if (current) Color(0xFF0B0820) else Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
-                        Stars(stars, size = 12)
-                    } else Text("🔒", fontSize = 18.sp, color = Color.White.copy(alpha = 0.4f))
+                val stars = prefs.levelStars(n)
+                val gem = Levels.goal(n) == com.vardheon.gridglow.game.LevelGoal.GEMS
+                val hard = Levels.isHard(n)
+                // Node x follows a sine path.
+                val fx = 0.5f + 0.32f * kotlin.math.sin(n * 0.9f)
+                val fxNext = 0.5f + 0.32f * kotlin.math.sin((n - 1) * 0.9f)
+                Box(Modifier.fillMaxWidth().height(108.dp)) {
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                        if (n > 1) {
+                            val a = Offset(size.width * fx, size.height / 2)
+                            val b = Offset(size.width * fxNext, size.height * 1.5f)
+                            val done = n - 1 < unlocked
+                            for (k in 0..10) {
+                                val f = k / 10f
+                                val pt = Offset(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)
+                                drawCircle(if (done) p.accent.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.18f), if (done) 4f else 3f, pt)
+                            }
+                        }
+                    }
+                    val nodeSize = if (current) 78.dp else 62.dp
+                    val pulse = if (current) 1f + 0.06f * kotlin.math.sin(time.value * 4f) else 1f
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val nodeX = maxWidth * fx - nodeSize / 2
+                        Column(Modifier.offset(x = nodeX - 12.dp).width(nodeSize + 24.dp).align(Alignment.CenterStart), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse }, contentAlignment = Alignment.Center) {
+                                val colors = when {
+                                    current -> listOf(p.accent, p.accent2)
+                                    !open -> listOf(Color(0xFF3A3560), Color(0xFF26223F))
+                                    hard -> listOf(Color(0xFFFF6B6B), Color(0xFFB0233D))
+                                    gem -> listOf(Color(0xFF8FF3FF), Color(0xFF2B8CFF))
+                                    else -> listOf(Color(0xFF7CFF6B), Color(0xFF2BAA6B))
+                                }
+                                Box(Modifier.size(nodeSize).clip(CircleShape).background(Brush.verticalGradient(colors))
+                                    .border(3.dp, if (open) Color.White else Color.White.copy(alpha = 0.15f), CircleShape)
+                                    .clickable(enabled = open) { click(); onPlay(n) }, contentAlignment = Alignment.Center) {
+                                    if (open) Text("$n", color = if (current) p.ink else Color.White, fontSize = if (current) 26.sp else 20.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
+                                    else Text("🔒", fontSize = 18.sp)
+                                }
+                                if (gem && open) Text("💎", fontSize = 16.sp, modifier = Modifier.align(Alignment.TopEnd))
+                                if (hard && open) Text("💀", fontSize = 14.sp, modifier = Modifier.align(Alignment.TopStart))
+                            }
+                            if (open && !current) Stars(stars, size = 13)
+                            if (current) Text(stringResource(R.string.play).uppercase(), color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                        }
+                    }
                 }
             }
         }
@@ -238,6 +279,37 @@ fun ShopScreen(p: Palette, onBack: () -> Unit, onThemeChanged: (String) -> Unit)
                         }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+
+            SectionLabel(stringResource(R.string.block_styles), p)
+            var styleId by remember { mutableStateOf(prefs.blockStyle) }
+            Economy.styles.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                    row.forEach { id ->
+                        val owned = prefs.ownsStyle(id)
+                        val equipped = styleId == id
+                        val price = Economy.stylePrice(id)
+                        GlassCard(p, Modifier.weight(1f), highlight = equipped, onClick = {
+                            when {
+                                equipped -> {}
+                                owned -> { prefs.blockStyle = id; styleId = id }
+                                else -> spend(price) { prefs.grantStyle(id); prefs.blockStyle = id; styleId = id }
+                            }
+                        }) {
+                            androidx.compose.ui.viewinterop.AndroidView(
+                                factory = { c -> StylePreview(c, id, Themes.byId(themeId)) },
+                                update = { it.themeRef = Themes.byId(themeId); it.invalidate() },
+                                modifier = Modifier.fillMaxWidth().height(64.dp))
+                            VSpace(6)
+                            Text(styleName(id), color = Color.White, fontWeight = FontWeight.Black)
+                            when {
+                                equipped -> Text(stringResource(R.string.equipped), color = p.accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                owned -> Text(stringResource(R.string.equip), color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+                                else -> Row(verticalAlignment = Alignment.CenterVertically) { CoinIcon(14.dp); Text(" ${"%,d".format(price)}", color = Color(0xFFFFC93C), fontWeight = FontWeight.Black) }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -464,4 +536,28 @@ fun SettingsScreen(p: Palette, onBack: () -> Unit, onSignedOut: () -> Unit = {},
         },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+
+@Composable
+private fun styleName(id: String) = stringResource(when (id) { "jelly" -> R.string.style_jelly; "neon" -> R.string.style_neon; "crystal" -> R.string.style_crystal; else -> R.string.style_gloss })
+
+/** Tiny native view rendering real blocks in a given style for the shop. */
+private class StylePreview(context: android.content.Context, style: String, var themeRef: com.vardheon.gridglow.render.GameTheme) : android.view.View(context) {
+    private val painter = com.vardheon.gridglow.render.BlockPainter().apply { this.style = style }
+    private var t = 0f
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val s = height * 0.62f
+        val gap = s * 0.15f
+        val total = 3 * s + 2 * gap
+        val x0 = (width - total) / 2
+        for (i in 0 until 3) {
+            val bob = kotlin.math.sin(t * 2f + i) * s * 0.05f
+            painter.draw(canvas, themeRef.blocks[i * 2], x0 + i * (s + gap), (height - s) / 2 + bob, s)
+        }
+        if (i0 == 0) painter.drawGem(canvas, x0 + s / 2, height / 2f, s * 0.6f, t)
+        t += 0.016f
+        postInvalidateOnAnimation()
+    }
+    private val i0 = 0
 }

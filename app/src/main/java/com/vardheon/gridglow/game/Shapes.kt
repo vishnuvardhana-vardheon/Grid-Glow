@@ -7,7 +7,7 @@ data class Cell(val r: Int, val c: Int)
  * A placeable piece. Cells are normalised so the minimum row/column is 0.
  * [color] is an index into the active theme's block palette (0..6).
  */
-data class Piece(val shapeId: Int, val cells: List<Cell>, val color: Int) {
+data class Piece(val shapeId: Int, val cells: List<Cell>, val color: Int, val gem: Cell? = null) {
     val rows: Int = cells.maxOf { it.r } + 1
     val cols: Int = cells.maxOf { it.c } + 1
     val size: Int get() = cells.size
@@ -15,10 +15,14 @@ data class Piece(val shapeId: Int, val cells: List<Cell>, val color: Int) {
     /** Rotated 90 degrees clockwise, re-normalised. */
     fun rotated(): Piece {
         val rc = cells.map { Cell(it.c, rows - 1 - it.r) }
-        return copy(cells = normalise(rc))
+        val mr = rc.minOf { it.r }; val mc = rc.minOf { it.c }
+        val g = gem?.let { Cell(it.c - mr, rows - 1 - it.r - mc) }
+        return copy(cells = normalise(rc), gem = g)
     }
 
-    fun encode(): String = "$shapeId:$color:" + cells.joinToString(";") { "${it.r},${it.c}" }
+    fun withGem(index: Int): Piece = copy(gem = cells[index.mod(cells.size)])
+
+    fun encode(): String = "$shapeId:$color:" + cells.joinToString(";") { "${it.r},${it.c}" } + (gem?.let { ":${it.r},${it.c}" } ?: "")
 
     companion object {
         fun decode(s: String): Piece {
@@ -26,7 +30,8 @@ data class Piece(val shapeId: Int, val cells: List<Cell>, val color: Int) {
             val cells = parts[2].split(";").map { p ->
                 val (r, c) = p.split(",").map(String::toInt); Cell(r, c)
             }
-            return Piece(parts[0].toInt(), cells, parts[1].toInt())
+            val gem = parts.getOrNull(3)?.split(",")?.map(String::toInt)?.let { Cell(it[0], it[1]) }
+            return Piece(parts[0].toInt(), cells, parts[1].toInt(), gem)
         }
     }
 }

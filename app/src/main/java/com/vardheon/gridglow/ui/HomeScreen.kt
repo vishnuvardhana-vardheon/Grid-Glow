@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +89,8 @@ fun HomeScreen(
     val coins = remember(refresh, tick) { prefs.coins }
     val saved = remember(refresh) { prefs.savedGame()?.let { runCatching { GameEngine.restore(it) }.getOrNull() } }
     var showWheel by remember { mutableStateOf(false) }
+    var burstKey by remember { mutableIntStateOf(0) }
+    var treasure by remember { mutableStateOf<com.vardheon.gridglow.data.GemChest.Treasure?>(null) }
     val missions = remember(refresh, tick) { Missions.today(prefs) }
     val badgeMissions = remember(refresh, tick) { Missions.unclaimedCount(prefs) }
     val wheelReady = remember(refresh, tick) { LuckyWheel.freeSpinReady(prefs) }
@@ -135,18 +138,21 @@ fun HomeScreen(
                 Text(stringResource(R.string.best, "%,d".format(prefs.best(GameMode.CLASSIC))), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 VSpace(14)
 
-                // ---- Mode grid
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.enter(5)) {
-                    ModeTile(p, "🗺️", stringResource(R.string.mode_adventure), stringResource(R.string.stars_total, prefs.totalStars()), listOf(Color(0xFF7CFF6B), Color(0xFF2BD9A0)), Modifier.weight(1f), onLevels)
-                    ModeTile(p, "⚡", stringResource(R.string.mode_blitz), stringResource(R.string.best, "%,d".format(prefs.best(GameMode.BLITZ))), listOf(Color(0xFFFFC93C), Color(0xFFFF7A3D)), Modifier.weight(1f)) { onPlay(GameMode.BLITZ, false) }
-                }
+                // ---- Journey: the one clear "what's next" path
+                val next = prefs.unlockedLevel().coerceAtMost(com.vardheon.gridglow.game.Levels.COUNT)
+                JourneyCard(p, theme, next, prefs.totalStars(), Modifier.enter(5), onLevels)
                 VSpace(10)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.enter(6)) {
+                // ---- Quick modes: compact, one tap
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.enter(6)) {
                     val played = prefs.dailyKey == GameMode.todayKey()
-                    ModeTile(p, "📅", stringResource(R.string.mode_daily), if (played) stringResource(R.string.best, "%,d".format(prefs.dailyBest)) else stringResource(R.string.streak_days, prefs.dailyStreak),
-                        listOf(Color(0xFF2BD9FE), Color(0xFF6B7CFF)), Modifier.weight(1f)) { onPlay(GameMode.DAILY, false) }
-                    ModeTile(p, "🏆", stringResource(R.string.weekly_event), stringResource(R.string.best, "%,d".format(if (prefs.weeklyKey == GameMode.weekKey()) prefs.weeklyBest else 0)),
-                        listOf(Color(0xFFFF4FD8), Color(0xFF9B6BFF)), Modifier.weight(1f)) { onNav("leaderboard") }
+                    QuickMode("⚡", stringResource(R.string.mode_blitz), listOf(Color(0xFFFFC93C), Color(0xFFFF7A3D)), Modifier.weight(1f)) { onPlay(GameMode.BLITZ, false) }
+                    QuickMode("📅", stringResource(R.string.mode_daily), listOf(Color(0xFF2BD9FE), Color(0xFF6B7CFF)), Modifier.weight(1f), if (played) 0 else 1) { onPlay(GameMode.DAILY, false) }
+                    QuickMode("🏆", stringResource(R.string.weekly_event), listOf(Color(0xFFFF4FD8), Color(0xFF9B6BFF)), Modifier.weight(1f)) { onNav("leaderboard") }
+                }
+                VSpace(12)
+                // ---- Gem chest meter
+                GemChestCard(p, Modifier.enter(7)) { t ->
+                    treasure = t; burstKey++; tick++
                 }
 
                 // ---- Missions
@@ -169,7 +175,7 @@ fun HomeScreen(
                             when {
                                 m.claimed -> Text("✓", color = Color(0xFF7CFF6B), fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.width(76.dp), textAlign = TextAlign.Center)
                                 m.done -> NeonButton("+${m.reward}", p, Modifier.width(76.dp), height = 38.dp, colors = listOf(Color(0xFFFFE680), Color(0xFFFFA800))) {
-                                    Missions.claim(prefs, m.slot); app.sound.play(Sfx.COIN); tick++
+                                    Missions.claim(prefs, m.slot); app.sound.play(Sfx.COIN); tick++; burstKey++
                                 }
                                 else -> Row(Modifier.width(76.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                                     CoinIcon(14.dp); Text(" ${m.reward}", color = p.gold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -180,7 +186,7 @@ fun HomeScreen(
                     if (Missions.chestReady(prefs)) {
                         VSpace(6)
                         NeonButton(stringResource(R.string.claim_chest), p, Modifier.fillMaxWidth(), leading = "🎁", height = 46.dp) {
-                            val c = Missions.claimChest(prefs); app.sound.play(Sfx.WIN); tick++
+                            val c = Missions.claimChest(prefs); app.sound.play(Sfx.WIN); tick++; burstKey++
                             Toast.makeText(ctx, ctx.getString(R.string.coins_earned, c), Toast.LENGTH_SHORT).show()
                         }
                     } else Text(stringResource(R.string.chest_desc), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
@@ -206,14 +212,16 @@ fun HomeScreen(
                 onClaim = { doubled ->
                     if (doubled) {
                         app.ads.showRewarded(ctx as Activity, "daily_double", onReward = {
-                            Economy.claimLoginReward(prefs, true); app.sound.play(Sfx.COIN); tick++; reward = null
+                            Economy.claimLoginReward(prefs, true); app.sound.play(Sfx.COIN); tick++; reward = null; burstKey++
                         }, onUnavailable = { Economy.claimLoginReward(prefs, false); tick++; reward = null })
                     } else {
-                        Economy.claimLoginReward(prefs, false); app.sound.play(Sfx.COIN); tick++; reward = null
+                        Economy.claimLoginReward(prefs, false); app.sound.play(Sfx.COIN); tick++; reward = null; burstKey++
                     }
                 })
         }
-        if (showWheel) WheelDialog(p) { showWheel = false; tick++ }
+        if (showWheel) WheelDialog(p) { showWheel = false; tick++; burstKey++ }
+        treasure?.let { t -> TreasureDialog(p, t) { treasure = null } }
+        CoinBurst(burstKey)
     }
 }
 
@@ -361,6 +369,154 @@ private fun WheelDialog(p: Palette, onClose: () -> Unit) {
                 else -> Text(stringResource(R.string.come_back), color = Color.White.copy(alpha = 0.7f))
             }
             if (!spinning) Text(stringResource(R.string.close), color = Color.White.copy(alpha = 0.6f), modifier = Modifier.clickable { click(); onClose() }.padding(12.dp))
+        }
+    }
+}
+
+
+@Composable
+private fun JourneyCard(p: Palette, theme: GameTheme, next: Int, stars: Int, modifier: Modifier, onClick: () -> Unit) {
+    val time = rememberTime()
+    GlassCard(p, modifier.fillMaxWidth(), highlight = true, onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.journey).uppercase(), color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Text(stringResource(R.string.level_n, next), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Display)
+                val goal = com.vardheon.gridglow.game.Levels.goal(next)
+                Text(if (goal == com.vardheon.gridglow.game.LevelGoal.GEMS) stringResource(R.string.goal_gems, com.vardheon.gridglow.game.Levels.gemTarget(next))
+                     else stringResource(R.string.target, "%,d".format(com.vardheon.gridglow.game.Levels.target(next))),
+                    color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                Text("★ $stars", color = p.gold, fontSize = 14.sp, fontWeight = FontWeight.Black)
+            }
+            // Mini path preview: 4 nodes climbing to the current level.
+            Canvas(Modifier.size(width = 120.dp, height = 84.dp)) {
+                val t = time.value
+                val pts = List(4) { i -> Offset(size.width * (0.12f + i * 0.26f), size.height * (0.85f - i * 0.22f) + kotlin.math.sin(i * 1.7f) * 6f) }
+                for (i in 0 until 3) {
+                    val a = pts[i]; val b = pts[i + 1]
+                    for (k in 0..6) { val f = k / 6f; drawCircle(Color.White.copy(alpha = 0.35f), 2.2f, Offset(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)) }
+                }
+                pts.forEachIndexed { i, o ->
+                    val done = i < 3
+                    val r = if (done) 10f else 15f + 2f * kotlin.math.sin(t * 4f)
+                    if (!done) drawCircle(p.accent.copy(alpha = 0.3f), r * 1.8f, o)
+                    drawCircle(if (done) Color(theme.blocks[i]) else Color.White, r, o)
+                    drawCircle(Color.White.copy(alpha = 0.6f), r * 0.35f, Offset(o.x - r * 0.3f, o.y - r * 0.3f))
+                }
+            }
+            Text("›", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun QuickMode(icon: String, label: String, colors: List<Color>, modifier: Modifier, badge: Int = 0, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Box(modifier) {
+        Column(Modifier.fillMaxWidth().clip(shape).background(Brush.verticalGradient(listOf(colors.first().copy(alpha = 0.35f), colors.last().copy(alpha = 0.18f))))
+            .border(1.5.dp, Brush.linearGradient(colors), shape).clickable { click(); onClick() }.padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(icon, fontSize = 26.sp)
+            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        if (badge > 0) Badge(badge, Modifier.align(Alignment.TopEnd))
+    }
+}
+
+@Composable
+private fun GemChestCard(p: Palette, modifier: Modifier, onOpened: (com.vardheon.gridglow.data.GemChest.Treasure) -> Unit) {
+    val prefs = GridGlowApp.instance.prefs
+    var tick by remember { mutableIntStateOf(0) }
+    val ready = remember(tick) { com.vardheon.gridglow.data.GemChest.ready(prefs) }
+    val prog = remember(tick) { com.vardheon.gridglow.data.GemChest.progress(prefs) }
+    val wobble by rememberInfiniteTransition(label = "chest").animateFloat(-8f, 8f, infiniteRepeatable(tween(260), RepeatMode.Reverse), label = "w")
+    GlassCard(p, modifier.fillMaxWidth(), highlight = ready, onClick = if (ready) ({
+        com.vardheon.gridglow.data.GemChest.open(prefs)?.let { GridGlowApp.instance.sound.play(Sfx.CHEST); onOpened(it) }; tick++
+    }) else null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("🧰", fontSize = 34.sp, modifier = Modifier.graphicsLayer { rotationZ = if (ready) wobble else 0f })
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.gem_chest), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                VSpace(4)
+                GlowBar(prog, p, Modifier.fillMaxWidth(), colors = listOf(Color(0xFF8FF3FF), Color(0xFF2B8CFF)), height = 10.dp)
+                VSpace(2)
+                Text(if (ready) stringResource(R.string.tap_to_open) else "💎 ${prefs.gemChest.coerceAtMost(com.vardheon.gridglow.data.GemChest.SIZE)}/${com.vardheon.gridglow.data.GemChest.SIZE}",
+                    color = if (ready) p.gold else Color.White.copy(alpha = 0.6f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** Chest-opening reveal: lid pop, light rays, reward list. */
+@Composable
+private fun TreasureDialog(p: Palette, t: com.vardheon.gridglow.data.GemChest.Treasure, onClose: () -> Unit) {
+    val time = rememberTime()
+    val pop = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { pop.animateTo(1f, androidx.compose.animation.core.spring(0.35f, 200f)) }
+    Dim(onClose) {
+        ModalCard(p) {
+            Box(Modifier.size(170.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(170.dp)) {
+                    val tt = time.value
+                    rotate(tt * 40f) {
+                        for (k in 0 until 12) {
+                            val a = Math.toRadians(k * 30.0)
+                            drawLine(Brush.linearGradient(listOf(p.gold.copy(alpha = 0.7f), Color.Transparent), center,
+                                Offset(center.x + kotlin.math.cos(a).toFloat() * size.width / 2, center.y + kotlin.math.sin(a).toFloat() * size.height / 2)),
+                                center, Offset(center.x + kotlin.math.cos(a).toFloat() * size.width / 2, center.y + kotlin.math.sin(a).toFloat() * size.height / 2), 14f)
+                        }
+                    }
+                }
+                Text("🧰", fontSize = 72.sp, modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value })
+            }
+            GlowTitle(stringResource(R.string.you_won), p, 30)
+            VSpace(10)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RewardPill("🪙", "+${t.coins}", p.gold)
+                if (t.bombs > 0) RewardPill("💣", "+${t.bombs}", Color.White)
+                if (t.undos > 0) RewardPill("↶", "+${t.undos}", Color.White)
+                if (t.rotates > 0) RewardPill("🔄", "+${t.rotates}", Color.White)
+            }
+            VSpace(18)
+            NeonButton(stringResource(R.string.claim), p, Modifier.fillMaxWidth(), onClick = onClose)
+        }
+    }
+}
+
+@Composable
+private fun RewardPill(icon: String, text: String, color: Color) {
+    Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(icon, fontSize = 18.sp); Spacer(Modifier.width(4.dp))
+        Text(text, color = color, fontWeight = FontWeight.Black, fontSize = 16.sp)
+    }
+}
+
+/** Coins burst from the centre and arc into the coin counter (top-right). */
+@Composable
+fun CoinBurst(key: Int) {
+    if (key == 0) return
+    val anim = remember(key) { Animatable(0f) }
+    LaunchedEffect(key) {
+        anim.snapTo(0f); anim.animateTo(1f, tween(1100))
+    }
+    if (anim.value >= 1f) return
+    Canvas(Modifier.fillMaxSize()) {
+        val start = Offset(size.width / 2, size.height * 0.5f)
+        val end = Offset(size.width - 70.dp.toPx(), 40.dp.toPx())
+        for (i in 0 until 14) {
+            val delay = i * 0.035f
+            val k = ((anim.value - delay) / (1f - 0.5f)).coerceIn(0f, 1f)
+            if (k <= 0f || k >= 1f) continue
+            val e = k * k * (3 - 2 * k)
+            val spread = Offset(kotlin.math.cos(i * 0.9f) * 120f, kotlin.math.sin(i * 1.3f) * 90f - 80f)
+            val ctrl = Offset(start.x + spread.x * 2.2f, start.y + spread.y * 2.2f)
+            val x = (1 - e) * (1 - e) * start.x + 2 * (1 - e) * e * ctrl.x + e * e * end.x
+            val y = (1 - e) * (1 - e) * start.y + 2 * (1 - e) * e * ctrl.y + e * e * end.y
+            val r = 11.dp.toPx() * (1f - e * 0.4f)
+            drawCircle(Color(0xFFB36B00), r, Offset(x, y + r * 0.12f))
+            drawCircle(Brush.linearGradient(listOf(Color(0xFFFFF0A0), Color(0xFFFFB800)), Offset(x - r, y - r), Offset(x + r, y + r)), r * 0.92f, Offset(x, y))
+            drawCircle(Color.White.copy(alpha = 0.7f), r * 0.25f, Offset(x - r * 0.35f, y - r * 0.35f))
         }
     }
 }

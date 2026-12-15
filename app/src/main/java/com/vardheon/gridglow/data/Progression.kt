@@ -45,6 +45,7 @@ enum class MissionType(@StringRes val text: Int, val targets: IntArray) {
     POWERS(R.string.mission_powers, intArrayOf(1, 2, 4)),
     MULTI(R.string.mission_multi, intArrayOf(1, 3, 5)),
     BLITZ(R.string.mission_blitz, intArrayOf(1500, 3000, 5000)),
+    GEMS(R.string.mission_gems, intArrayOf(3, 6, 10)),
 }
 
 data class Mission(val slot: Int, val type: MissionType, val target: Int, val reward: Int, val progress: Int, val claimed: Boolean) {
@@ -146,5 +147,31 @@ object LuckyWheel {
             else -> {}
         }
         Analytics.log("wheel_prize", "prize" to prize.name)
+    }
+}
+
+/** Gem chest: every collected gem fills it; when full it opens for a random treasure. */
+object GemChest {
+    const val SIZE = 15
+
+    data class Treasure(val coins: Int, val bombs: Int, val undos: Int, val rotates: Int)
+
+    fun ready(p: Prefs) = p.gemChest >= SIZE
+    fun progress(p: Prefs) = (p.gemChest / SIZE.toFloat()).coerceIn(0f, 1f)
+
+    fun open(p: Prefs): Treasure? {
+        if (!ready(p)) return null
+        p.gemChest -= SIZE
+        val rnd = Random
+        // Variable reward: usually good, occasionally great.
+        val roll = rnd.nextInt(100)
+        val t = when {
+            roll < 8 -> Treasure(600, 2, 2, 1)
+            roll < 35 -> Treasure(250, 1, 1, 0)
+            else -> Treasure(120 + rnd.nextInt(80), if (rnd.nextBoolean()) 1 else 0, if (rnd.nextBoolean()) 1 else 0, 0)
+        }
+        p.coins += t.coins; p.stockBomb += t.bombs; p.stockUndo += t.undos; p.stockRotate += t.rotates
+        Analytics.log("gem_chest", "coins" to t.coins)
+        return t
     }
 }

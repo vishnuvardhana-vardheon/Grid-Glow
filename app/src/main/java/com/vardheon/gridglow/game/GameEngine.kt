@@ -39,6 +39,10 @@ data class PlaceResult(
     val combo: Int,
     val allClear: Boolean,
     val trayRefilled: Boolean,
+    /** Gems collected by this placement (board cells they sat on). */
+    val gems: List<Cell> = emptyList(),
+    val feverStarted: Boolean = false,
+    val fever: Boolean = false,
 ) {
     val lines get() = clearedRows.size + clearedCols.size
 }
@@ -52,21 +56,29 @@ class GameEngine(
     seed: Long = Random.nextLong(),
     /** Adventure level number (1-based); 0 for other modes. */
     val level: Int = 0,
+    /** Adaptive difficulty: 0..3, raised after repeated failures on a level. */
+    val ease: Int = 0,
 ) {
     companion object {
         const val SIZE = 8
         const val TRAY = 3
         const val BLITZ_SECONDS = 120f
         const val COMBO_GRACE = 3
+        const val FEVER_COMBO = 5
+        const val FEVER_MOVES = 5
         private val DIRS = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1) // placements allowed without a clear before combo resets
 
         fun dailySeed(): Long = GameMode.todayKey().toLong() * 7919L + 17L
 
         fun restore(json: String): GameEngine {
             val o = JSONObject(json)
-            val e = GameEngine(GameMode.from(o.getString("mode")), o.getLong("seed"), o.optInt("level", 0))
+            val e = GameEngine(GameMode.from(o.getString("mode")), o.getLong("seed"), o.optInt("level", 0), o.optInt("ease", 0))
             val b = o.getJSONArray("board")
             for (i in 0 until SIZE * SIZE) e.board[i] = b.getInt(i)
+            val g = o.optJSONArray("gems")
+            for (i in 0 until SIZE * SIZE) e.gems[i] = g != null && g.optBoolean(i)
+            e.gemsCollected = o.optInt("gemsCollected")
+            e.feverMoves = o.optInt("fever")
             val t = o.getJSONArray("tray")
             for (i in 0 until TRAY) e.tray[i] = t.optString(i, "").takeIf { it.isNotEmpty() }?.let(Piece::decode)
             e.score = o.getInt("score")
@@ -90,7 +102,13 @@ class GameEngine(
     private var rng = Random(seed)
 
     val board = IntArray(SIZE * SIZE)
+    /** Gem layer: a gem sits on top of a filled cell and is collected when that cell clears. */
+    val gems = BooleanArray(SIZE * SIZE)
     val tray = arrayOfNulls<Piece>(TRAY)
+    var gemsCollected = 0; private set
+    /** Fever: after a ×5 combo, the next placements score double. */
+    var feverMoves = 0; private set
+    val inFever get() = feverMoves > 0
 
     var score = 0; private set
     var combo = 0; private set
@@ -104,7 +122,8 @@ class GameEngine(
 
     // One-step undo snapshot, taken before every placement.
     private class Snapshot(val board: IntArray, val tray: Array<Piece?>, val score: Int, val combo: Int, val msc: Int,
-                           val lines: Int, val moves: Int, val maxCombo: Int, val timeLeft: Float, val powers: Map<PowerUp, Int>)
+                           val lines: Int, val moves: Int, val maxCombo: Int, val timeLeft: Float, val powers: Map<PowerUp, Int>,
+                           val gems: BooleanArray, val gemsCollected: Int, val fever: Int)
     private var snapshot: Snapshot? = null
     val canUndo get() = snapshot != null && (powers[PowerUp.UNDO] ?: 0) > 0
 
@@ -112,6 +131,8 @@ class GameEngine(
         val s = snapshot ?: return false
         if ((powers[PowerUp.UNDO] ?: 0) <= 0) return false
         s.board.copyInto(board)
+        s.gems.copyInto(gems)
+        gemsCollected = s.gemsCollected; feverMoves = s.fever
         for (i in 0 until TRAY) tray[i] = s.tray[i]
         score = s.score; combo = s.combo; movesSinceClear = s.msc; lines = s.lines; moves = s.moves; maxCombo = s.maxCombo
         val undoLeft = (powers[PowerUp.UNDO] ?: 1) - 1
@@ -159,18 +180,26 @@ class GameEngine(
     }
 
     /** Adventure goal; 0 when not in adventure. */
-    val targetScore: Int = if (level > 0) Levels.target(level) else 0
-    var moveLimit: Int = if (level > 0) Levels.moves(level) else 0
+    val goal: LevelGoal = if (level > 0) Levels.goal(level) else LevelGoal.SCORE
+    val targetScore: Int = if (level > 0) (Levels.target(level) * (1f - 0.12f * ease)).toInt() else 0
+    val gemTarget: Int = if (level > 0 && goal == LevelGoal.GEMS) (Levels.gemTarget(level) - ease).coerceAtLeast(2) else 0
+    var moveLimit: Int = if (level > 0) Levels.moves(level) + ease * 3 else 0
         private set
 
     init {
-        if (level > 0) Levels.prefill(level, board)
+        if (level > 0) Levels.prefill(level, board, gems, if (goal == LevelGoal.GEMS) gemTarget + 2 else 0)
         refillTray()
     }
 
+    fun goalProgress(): Float = when {
+        level == 0 -> 0f
+        goal == LevelGoal.GEMS -> gemsCollected / gemTarget.toFloat()
+        else -> score / targetScore.toFloat()
+    }.coerceIn(0f, 1f)
+
     fun movesLeft() = if (moveLimit > 0) (moveLimit - moves).coerceAtLeast(0) else Int.MAX_VALUE
-    fun isLevelWon() = level > 0 && score >= targetScore
-    fun isOutOfMoves() = level > 0 && moves >= moveLimit && score < targetScore
+    fun isLevelWon() = level > 0 && (if (goal == LevelGoal.GEMS) gemsCollected >= gemTarget else score >= targetScore)
+    fun isOutOfMoves() = level > 0 && moves >= moveLimit && !isLevelWon()
     fun stars(): Int = if (!isLevelWon()) 0 else when {
         moves <= moveLimit * 0.55f -> 3
         moves <= moveLimit * 0.8f -> 2
@@ -208,10 +237,13 @@ class GameEngine(
     fun place(trayIndex: Int, r: Int, c: Int): PlaceResult? {
         val p = tray[trayIndex] ?: return null
         if (!canPlace(p, r, c)) return null
-        snapshot = Snapshot(board.copyOf(), tray.copyOf(), score, combo, movesSinceClear, lines, moves, maxCombo, timeLeft, powers.toMap())
+        snapshot = Snapshot(board.copyOf(), tray.copyOf(), score, combo, movesSinceClear, lines, moves, maxCombo, timeLeft, powers.toMap(),
+            gems.copyOf(), gemsCollected, feverMoves)
         val placed = p.cells.map { Cell(r + it.r, c + it.c) }
         placed.forEach { board[it.r * SIZE + it.c] = p.color + 1 }
+        p.gem?.let { gems[(r + it.r) * SIZE + (c + it.c)] = true }
         tray[trayIndex] = null
+        val feverActive = feverMoves > 0
         moves++
 
         val rows = (0 until SIZE).filter { row -> (0 until SIZE).all { board[row * SIZE + it] != 0 } }
@@ -219,7 +251,9 @@ class GameEngine(
         val clearedSet = LinkedHashMap<Int, Int>()
         rows.forEach { row -> for (cc in 0 until SIZE) clearedSet[row * SIZE + cc] = board[row * SIZE + cc] - 1 }
         cols.forEach { col -> for (rr in 0 until SIZE) clearedSet[rr * SIZE + col] = board[rr * SIZE + col] - 1 }
-        clearedSet.keys.forEach { board[it] = 0 }
+        val gemHits = clearedSet.keys.filter { gems[it] }.map { Cell(it / SIZE, it % SIZE) }
+        clearedSet.keys.forEach { board[it] = 0; gems[it] = false }
+        gemsCollected += gemHits.size
 
         val nLines = rows.size + cols.size
         var points = p.size
@@ -241,6 +275,10 @@ class GameEngine(
         maxCombo = maxOf(maxCombo, combo)
         val allClear = nLines > 0 && board.all { it == 0 }
         if (allClear) { points += 300; powers.merge(PowerUp.SHUFFLE, 1, Int::plus) }
+        points += gemHits.size * 25
+        if (feverActive) { points *= 2; feverMoves-- }
+        var feverStarted = false
+        if (!feverActive && combo >= FEVER_COMBO && nLines > 0) { feverMoves = FEVER_MOVES; feverStarted = true }
         score += points
 
         var refilled = false
@@ -249,19 +287,25 @@ class GameEngine(
         return PlaceResult(
             placed, rows, cols,
             clearedSet.map { (idx, col) -> Cell(idx / SIZE, idx % SIZE) to col },
-            points, combo, allClear, refilled,
+            points, combo, allClear, refilled, gemHits, feverStarted, feverActive,
         )
     }
 
     /** Clears a 3x3 area around r,c. Returns cleared cells with colours. */
+    /** Gems collected by the most recent bomb. */
+    val lastBombGems = mutableListOf<Cell>()
+
     fun useBomb(r: Int, c: Int): List<Pair<Cell, Int>>? {
         snapshot = null
+        lastBombGems.clear()
         if ((powers[PowerUp.BOMB] ?: 0) <= 0) return null
         val out = mutableListOf<Pair<Cell, Int>>()
         for (rr in r - 1..r + 1) for (cc in c - 1..c + 1) {
             if (rr in 0 until SIZE && cc in 0 until SIZE && board[rr * SIZE + cc] != 0) {
                 out += Cell(rr, cc) to board[rr * SIZE + cc] - 1
+                if (gems[rr * SIZE + cc]) { gemsCollected++; lastBombGems += Cell(rr, cc) }
                 board[rr * SIZE + cc] = 0
+                gems[rr * SIZE + cc] = false
             }
         }
         powers.merge(PowerUp.BOMB, -1, Int::plus)
@@ -331,6 +375,12 @@ class GameEngine(
                 val mustFit = i == 0 || mercy || density > 0.55f
             } while (mustFit && !fitsAnywhere(piece) && attempt < 30)
             usedColors += piece.color
+            val gemChance = when {
+                mode == GameMode.ADVENTURE && goal == LevelGoal.GEMS -> 0.22f
+                mode == GameMode.ADVENTURE -> 0.06f
+                else -> 0.08f
+            }
+            if (rng.nextFloat() < gemChance) piece = piece.withGem(rng.nextInt(piece.size))
             tray[i] = piece
         }
     }
@@ -353,7 +403,8 @@ class GameEngine(
         seedValue = rng.nextLong()
         rng = Random(seedValue)
         return JSONObject().apply {
-            put("mode", mode.id); put("seed", seedValue); put("level", level)
+            put("mode", mode.id); put("seed", seedValue); put("level", level); put("ease", ease)
+            put("gems", JSONArray(gems.toList())); put("gemsCollected", gemsCollected); put("fever", feverMoves)
             put("board", JSONArray(board.toList()))
             put("tray", JSONArray(tray.map { it?.encode() ?: "" }))
             put("score", score); put("combo", combo); put("msc", movesSinceClear)
@@ -365,13 +416,24 @@ class GameEngine(
 }
 
 /** Procedural adventure levels: rising targets, tighter move budgets, pre-filled obstacles. */
+enum class LevelGoal { SCORE, GEMS }
+
 object Levels {
     const val COUNT = 100
 
-    fun target(n: Int): Int = 250 + n * 120 + (n / 10) * 400
-    fun moves(n: Int): Int = (28 + n / 4).coerceAtMost(55)
+    /** Every third level asks for gems instead of points. */
+    fun goal(n: Int) = if (n % 3 == 2) LevelGoal.GEMS else LevelGoal.SCORE
+    fun gemTarget(n: Int) = 3 + n / 12
 
-    fun prefill(n: Int, board: IntArray) {
+    /** "Roller coaster": every 5th level is a spike, the one after is a breather. */
+    fun isHard(n: Int) = n % 5 == 0
+    fun target(n: Int): Int {
+        val base = 250 + n * 120 + (n / 10) * 400
+        return when { n % 5 == 0 -> (base * 1.25f).toInt(); n % 5 == 1 && n > 1 -> (base * 0.85f).toInt(); else -> base }
+    }
+    fun moves(n: Int): Int = (28 + n / 4).coerceAtMost(55) + if (goal(n) == LevelGoal.GEMS) 4 else 0
+
+    fun prefill(n: Int, board: IntArray, gems: BooleanArray = BooleanArray(board.size), gemCount: Int = 0) {
         val size = GameEngine.SIZE
         val rnd = Random(n * 104729L + 7L)
         val cells = ((n / 3) + 4).coerceAtMost(22)
@@ -391,5 +453,8 @@ object Levels {
                 if (rowFull || colFull) board[rr * size + cc] = 0 else placed++
             }
         }
+        // Gem-goal levels: put gems on some obstacles (plus fresh ones from the tray).
+        val filled = board.indices.filter { board[it] != 0 }.shuffled(rnd)
+        filled.take(minOf(gemCount, filled.size)).forEach { gems[it] = true }
     }
 }

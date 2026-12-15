@@ -154,4 +154,18 @@
     <string name="close">మూసివేయి</string>
     <string name="level_up">లెవెల్ అప్!</string>
     <string name="power_undo">వెనక్కి</string>
+    <string name="streak_bonus">🔥 వరుసగా %1$d విజయాలు! బోనస్ బాంబ్ వచ్చింది</string>
+    <string name="to_beat_best">🎯 బెస్ట్ దాటడానికి ఇంకా %1$s</string>
+    <string name="goal_gems">%1$d రత్నాలు సేకరించండి</string>
+    <string name="near_miss">చాలా దగ్గర! బెస్ట్‌కి కేవలం %1$s పాయింట్లు దూరం. మరోసారి?</string>
+    <string name="win_streak">🔥 వరుసగా %1$d విజయాలు</string>
+    <string name="journey">ప్రయాణం</string>
+    <string name="gem_chest">రత్నాల పెట్టె</string>
+    <string name="tap_to_open">నిండింది! తెరవడానికి నొక్కండి</string>
+    <string name="block_styles">బ్లాక్ స్టైల్స్</string>
+    <string name="style_gloss">గ్లాసీ</string>
+    <string name="style_jelly">జెల్లీ</string>
+    <string name="style_neon">నియాన్</string>
+    <string name="style_crystal">క్రిస్టల్</string>
+    <string name="mission_gems">%1$s రత్నాలు సేకరించండి</string>
 </resources>

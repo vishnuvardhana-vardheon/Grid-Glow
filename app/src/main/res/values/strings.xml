@@ -169,4 +169,18 @@
     <string name="close">Close</string>
     <string name="level_up">Level up!</string>
     <string name="power_undo">Undo</string>
+    <string name="streak_bonus">🔥 %1$d-win streak! Bonus bomb added</string>
+    <string name="to_beat_best">🎯 %1$s to beat your best</string>
+    <string name="goal_gems">Collect %1$d gems</string>
+    <string name="near_miss">So close! Only %1$s points from your best. One more try?</string>
+    <string name="win_streak">🔥 %1$d wins in a row</string>
+    <string name="journey">Journey</string>
+    <string name="gem_chest">Gem chest</string>
+    <string name="tap_to_open">Full! Tap to open</string>
+    <string name="block_styles">Block styles</string>
+    <string name="style_gloss">Glossy</string>
+    <string name="style_jelly">Jelly</string>
+    <string name="style_neon">Neon</string>
+    <string name="style_crystal">Crystal</string>
+    <string name="mission_gems">Collect %1$s gems</string>
 </resources>

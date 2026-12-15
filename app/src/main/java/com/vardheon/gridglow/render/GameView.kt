@@ -70,6 +70,17 @@ class GameView(context: Context) : View(context), SensorEventListener {
         set(v) { field = v; fx.typeface = v; hudText.typeface = v }
     /** Where score orbs fly to (view coordinates). */
     var scoreTarget = floatArrayOf(-1f, -1f)
+    /** Where collected gems fly to. */
+    var gemTarget = floatArrayOf(-1f, -1f)
+    var blockStyle: String
+        get() = painter.style
+        set(v) { painter.style = v; invalidate() }
+
+    // Guided tutorial: an animated hand shows how to drag a piece.
+    private var guide: Hint? = null
+    private var guideT = 0f
+    fun startGuide(h: Hint?) { guide = h; guideT = 0f; invalidate() }
+    val guiding get() = guide != null
 
     private val d = resources.displayMetrics.density
     private val painter = BlockPainter()
@@ -233,6 +244,7 @@ class GameView(context: Context) : View(context), SensorEventListener {
         punch = (punch - real * 3f).coerceAtLeast(0f)
         flash = (flash - real * 2.2f).coerceAtLeast(0f)
         hintT += real
+        guideT += real
         for (i in dropT.indices) if (dropT[i] < 1f) dropT[i] = (dropT[i] + dt / 0.32f).coerceAtMost(1f)
         // Clearing blocks shatter once their stagger delay passes.
         for (b in clearing) {
@@ -347,6 +359,8 @@ class GameView(context: Context) : View(context), SensorEventListener {
             drawNearComplete(c, e)
             drawBlocks(c, e)
             drawShimmer(c, e)
+            drawGems(c, e)
+            drawFever(c, e)
             drawPreview(c, e)
             drawHint(c, e)
             drawClearing(c)
@@ -355,6 +369,7 @@ class GameView(context: Context) : View(context), SensorEventListener {
         c.restore()
 
         if (e != null) drawTray(c, e)
+        if (e != null) drawGuide(c, e)
         drawDebris(c)
         fx.draw(c)
         c.restore()
@@ -515,6 +530,60 @@ class GameView(context: Context) : View(context), SensorEventListener {
         }
     }
 
+    private fun drawGems(c: Canvas, e: GameEngine) {
+        if (overT >= 0f) return
+        for (i in e.gems.indices) if (e.gems[i] && e.board[i] != 0) {
+            val r = i / GameEngine.SIZE; val col = i % GameEngine.SIZE
+            painter.drawGem(c, cellLeft(col) + cell / 2, cellTop(r) + cell / 2, cell * 0.62f, time)
+        }
+    }
+
+    /** Fever: golden pulsing wash over the board and a rainbow-gold frame. */
+    private fun drawFever(c: Canvas, e: GameEngine) {
+        if (!e.inFever || overT >= 0f) return
+        val pulse = 0.5f + 0.5f * sin(time * 6f)
+        paint.shader = RadialGradient(boardRect.centerX(), boardRect.centerY(), boardRect.width() * 0.7f,
+            intArrayOf(0x00FFD23D, (0x30 + (pulse * 0x30).toInt() shl 24) or 0xFFB13D), null, Shader.TileMode.CLAMP)
+        c.drawRoundRect(boardRect, 22 * d, 22 * d, paint)
+        paint.shader = null
+        val sweep = SweepGradient(boardRect.centerX(), boardRect.centerY(),
+            intArrayOf(0xFFFFD23D.toInt(), 0xFFFF5A2E.toInt(), 0xFFFF4FD8.toInt(), 0xFF2BD9FE.toInt(), 0xFF7CFF6B.toInt(), 0xFFFFD23D.toInt()), null)
+        val m = Matrix(); m.setRotate(time * 220f, boardRect.centerX(), boardRect.centerY()); sweep.setLocalMatrix(m)
+        strokePaint.shader = sweep
+        strokePaint.strokeWidth = (5f + 3f * pulse) * d; strokePaint.alpha = 255
+        c.drawRoundRect(boardRect, 22 * d, 22 * d, strokePaint)
+        strokePaint.shader = null
+        if (Random.nextFloat() < 0.5f) fx.flame(boardRect.left + Random.nextFloat() * boardRect.width(), boardRect.bottom, 0xFFFFC93C.toInt(), cell * 0.3f)
+    }
+
+    private fun drawGuide(c: Canvas, e: GameEngine) {
+        val h = guide ?: return
+        val p = e.tray[h.trayIndex] ?: return
+        if (dragIndex >= 0) return
+        // 2.2 s loop: press on tray piece, drag along a curve, release over target.
+        val cycle = 2.2f
+        val k = (guideT % cycle) / cycle
+        val (bx, by) = trayPieceOrigin(h.trayIndex, p.rows, p.cols, trayCell)
+        val sx = bx + p.cols * trayCell / 2; val sy = by + p.rows * trayCell / 2
+        val tx = cellLeft(h.c) + p.cols * cell / 2; val ty = cellTop(h.r) + p.rows * cell / 2 + cell * 1.6f + p.rows * cell / 2f
+        val m = ((k - 0.15f) / 0.6f).coerceIn(0f, 1f)
+        val e2 = m * m * (3 - 2 * m)
+        val hx = sx + (tx - sx) * e2
+        val hy = sy + (ty - sy) * e2 - sin(e2 * Math.PI.toFloat()) * cell * 1.2f
+        // Target ghost
+        val ga = (if (k > 0.7f) 1f - (k - 0.7f) / 0.3f else e2).coerceIn(0f, 1f)
+        for (cl in p.cells) painter.draw(c, blockColor(p.color), cellLeft(h.c + cl.c), cellTop(h.r + cl.r), cell, 0.9f, (ga * 120).toInt(), false)
+        // Hand
+        val press = if (k < 0.15f || k > 0.75f) 0.88f else 1f
+        hudText.textSize = 44f * d * press
+        hudText.alpha = if (k > 0.85f) ((1f - (k - 0.85f) / 0.15f) * 255).toInt() else 255
+        hudText.setShadowLayer(10f * d, 0f, 4f * d, 0x99000000.toInt())
+        c.drawText("👆", hx + 10f * d, hy + 40f * d, hudText)
+        hudText.clearShadowLayer(); hudText.alpha = 255
+        // Ripple on press
+        if (k < 0.15f) { strokePaint.color = Color.WHITE; strokePaint.strokeWidth = 3 * d; strokePaint.alpha = ((1f - k / 0.15f) * 200).toInt(); c.drawCircle(sx, sy, cell * (0.3f + k * 4f), strokePaint) }
+    }
+
     private fun drawShimmer(c: Canvas, e: GameEngine) {
         if (shimmerT < 0f || overT >= 0f) return
         val pos = shimmerT / 1.2f * (GameEngine.SIZE * 2 + 4) - 2
@@ -614,6 +683,7 @@ class GameView(context: Context) : View(context), SensorEventListener {
                 paint.color = Color.BLACK; paint.alpha = 80
                 for (cl in p.cells) c.drawRoundRect(ox + cl.c * s + 8 * d, oy + cl.r * s + 14 * d, ox + (cl.c + 1) * s + 8 * d, oy + (cl.r + 1) * s + 14 * d, s * 0.2f, s * 0.2f, paint)
                 for (cl in p.cells) painter.draw(c, color, ox + cl.c * s, oy + cl.r * s, s, 1.05f)
+                p.gem?.let { g -> painter.drawGem(c, ox + g.c * s + s / 2, oy + g.r * s + s / 2, s * 0.62f, time) }
                 continue
             }
             val sp = spawnAnim[i]
@@ -634,6 +704,7 @@ class GameView(context: Context) : View(context), SensorEventListener {
                 c.drawRoundRect(rr.left + 10 * d, rr.top + 8 * d, rr.right - 10 * d, rr.bottom - 8 * d, 18 * d, 18 * d, strokePaint)
             }
             for (cl in p.cells) painter.draw(c, color, ox + cl.c * trayCell, oy + cl.r * trayCell + bob, trayCell, ease.coerceIn(0f, 1.2f), alpha)
+            p.gem?.let { g -> painter.drawGem(c, ox + g.c * trayCell + trayCell / 2, oy + g.r * trayCell + trayCell / 2 + bob, trayCell * 0.62f * ease.coerceIn(0f, 1.2f), time, alpha) }
         }
     }
 
@@ -734,6 +805,12 @@ class GameView(context: Context) : View(context), SensorEventListener {
             val distCol = if (cl.c in res.clearedCols) abs(cl.r - center) else Float.MAX_VALUE
             clearing += Clearing(cl.r, cl.c, color, 0f, 0.06f + min(distRow, distCol) * 0.03f)
         }
+        gemFx(res.gems)
+        if (res.feverStarted) {
+            fx.text("FEVER ×2!", boardRect.centerX(), boardRect.top + boardRect.height() * 0.3f, 0xFFFFC93C.toInt(), true)
+            fx.confetti(width.toFloat(), 0f, intArrayOf(0xFFFFD23D.toInt(), 0xFFFF7A2E.toInt(), 0xFFFFFFFF.toInt()), 90)
+            flash = 1f; flashColor = 0xFFFFC93C.toInt(); slowmo = 0.4f
+        }
         val tx = if (scoreTarget[0] >= 0) scoreTarget[0] else width / 2f
         val ty = if (scoreTarget[1] >= 0) scoreTarget[1] else 0f
         res.clearedCells.forEachIndexed { k, (cl, color) ->
@@ -774,9 +851,22 @@ class GameView(context: Context) : View(context), SensorEventListener {
         }
     }
 
+    private fun gemFx(gems: List<com.vardheon.gridglow.game.Cell>) {
+        val gx = if (gemTarget[0] >= 0) gemTarget[0] else width * 0.8f
+        val gy = if (gemTarget[1] >= 0) gemTarget[1] else 0f
+        gems.forEachIndexed { k, g ->
+            val x = cellLeft(g.c) + cell / 2; val y = cellTop(g.r) + cell / 2
+            fx.orb(x, y, gx, gy, 0xFF8FF3FF.toInt(), 0.1f + k * 0.08f)
+            fx.burst(x, y, 0xFF8FF3FF.toInt(), 14, 420f * d, cell)
+            fx.wave(x, y, cell * 1.6f, 0xFF8FF3FF.toInt(), 1.5f)
+            fx.text("+💎", x, y - cell * 0.4f, 0xFF8FF3FF.toInt(), false)
+        }
+    }
+
     private fun detonate(row: Int, col: Int) {
         val e = engine ?: return
         val cleared = e.useBomb(row, col) ?: return
+        gemFx(e.lastBombGems.toList())
         armed = Armed.NONE
         for ((cl, color) in cleared) clearing += Clearing(cl.r, cl.c, color, 0f, 0.05f + hypot((cl.r - row).toFloat(), (cl.c - col).toFloat()) * 0.05f)
         val x = cellLeft(col) + cell / 2; val y = cellTop(row) + cell / 2

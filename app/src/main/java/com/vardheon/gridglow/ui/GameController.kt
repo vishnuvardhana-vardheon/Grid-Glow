@@ -28,6 +28,10 @@ data class GameResult(
     val timeUp: Boolean,
     val xp: Long = 0,
     val levelsGained: List<Int> = emptyList(),
+    val gems: Int = 0,
+    /** Points short of the best score when the player lost narrowly (0 if not close). */
+    val nearMiss: Int = 0,
+    val winStreak: Int = 0,
 )
 
 /**
@@ -37,13 +41,24 @@ data class GameResult(
 class GameController(private val scope: CoroutineScope, val onAchievement: (String) -> Unit) {
     private val app = GridGlowApp.instance
     private val prefs = app.prefs
+    var streakBonus = false
+        private set
+    private var gemsThisGame = 0
+
+    private fun collectGems(n: Int) {
+        if (n <= 0) return
+        gemsThisGame += n
+        prefs.gemsTotal += n; prefs.gemChest += n
+        Missions.report(prefs, MissionType.GEMS, n)
+        app.sound.play(Sfx.GEM)
+    }
 
     fun newEngine(mode: GameMode, level: Int, resume: Boolean): GameEngine {
         val saved = prefs.savedGame()
         val engine = if (resume && saved != null) runCatching { GameEngine.restore(saved) }.getOrNull()
             ?: GameEngine(mode) else when (mode) {
             GameMode.DAILY -> GameEngine(mode, GameEngine.dailySeed())
-            GameMode.ADVENTURE -> GameEngine(mode, level = level.coerceAtLeast(1))
+            GameMode.ADVENTURE -> GameEngine(mode, level = level.coerceAtLeast(1), ease = (prefs.levelFails(level) / 2).coerceAtMost(3))
             else -> GameEngine(mode)
         }
         // Power-up inventory is persistent across games.
@@ -51,6 +66,8 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
         engine.powers[PowerUp.ROTATE] = prefs.stockRotate
         engine.powers[PowerUp.SHUFFLE] = prefs.stockShuffle
         engine.powers[PowerUp.UNDO] = prefs.stockUndo
+        // Win-streak perk: 3+ adventure wins in a row start with a bonus bomb.
+        if (engine.mode == GameMode.ADVENTURE && prefs.winStreak >= 3 && !resume) { streakBonus = true; engine.grant(PowerUp.BOMB) }
         Analytics.log("game_start", "mode" to engine.mode.id, "level" to engine.level)
         return engine
     }
@@ -83,6 +100,9 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
     fun onPlaced(e: GameEngine, r: PlaceResult, pan: Float = 0f) {
         val s = app.sound; val h = app.haptics
         Missions.report(prefs, MissionType.PIECES, 1)
+        collectGems(r.gems.size)
+        if (r.feverStarted) { s.play(Sfx.FEVER); app.haptics.heavy(); s.setFever(true) }
+        if (!e.inFever) s.setFever(false)
         if (r.lines > 0) {
             Missions.report(prefs, MissionType.CLEAR_LINES, r.lines)
             Missions.report(prefs, MissionType.COMBO, r.combo, max = true)
@@ -109,6 +129,7 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
 
     fun onBomb(e: GameEngine) {
         prefs.bombsUsed += 1
+        collectGems(e.lastBombGems.size)
         powerUsed()
         unlockIf(prefs.bombsUsed >= 10, "bomber")
         app.sound.play(Sfx.BOMB); app.haptics.heavy()
@@ -142,6 +163,8 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
             GameMode.ADVENTURE -> {
                 prefs.setLevelStars(e.level, stars)
                 best = e.score
+                if (won) { prefs.setLevelFails(e.level, 0); prefs.winStreak += 1 }
+                else { prefs.setLevelFails(e.level, prefs.levelFails(e.level) + 1); prefs.winStreak = 0 }
             }
             GameMode.DAILY -> {
                 val key = GameMode.todayKey()
@@ -196,6 +219,8 @@ class GameController(private val scope: CoroutineScope, val onAchievement: (Stri
             }
             online.syncCloud()
         }
-        return GameResult(e.mode, e.level, e.score, best, newBest, coins, stars, won, timeUp, xp, gained)
+        app.sound.setFever(false)
+        val near = if (!newBest && e.mode != GameMode.ADVENTURE && best > 0 && e.score >= best * 0.8f) best - e.score else 0
+        return GameResult(e.mode, e.level, e.score, best, newBest, coins, stars, won, timeUp, xp, gained, gemsThisGame, near, prefs.winStreak)
     }
 }

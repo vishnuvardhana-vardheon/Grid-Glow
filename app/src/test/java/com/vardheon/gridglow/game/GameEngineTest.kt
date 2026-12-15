@@ -88,4 +88,50 @@ class GameEngineTest {
         assertEquals(0, h.trayIndex)
         assertEquals(3, h.r); assertEquals(7, h.c)
     }
+
+    @Test fun gemIsCollectedWhenItsLineClears() {
+        val e = GameEngine(GameMode.CLASSIC, 7L)
+        e.tray[0] = line(5).withGem(2); e.tray[1] = line(3)
+        e.place(0, 0, 0)
+        assertTrue(e.gems[2])
+        val res = e.place(1, 0, 5)!!
+        assertEquals(1, res.gems.size)
+        assertEquals(1, e.gemsCollected)
+        assertFalse(e.gems[2])
+    }
+
+    @Test fun gemSurvivesRotation() {
+        val p = Shapes.build(8, 0, 0).withGem(0)
+        var q = p
+        repeat(4) { q = q.rotated(); assertTrue(q.gem in q.cells) }
+        assertEquals(p, q)
+        assertEquals(p, Piece.decode(p.encode()))
+    }
+
+    @Test fun feverStartsAtComboFiveAndDoublesPoints() {
+        val e = GameEngine(GameMode.CLASSIC, 8L)
+        var started = false
+        for (row in 0 until 5) {
+            e.tray[0] = line(5); e.tray[1] = line(3); e.tray[2] = line(1)
+            e.place(0, row, 0)
+            val r = e.place(1, row, 5)!!
+            if (r.feverStarted) started = true
+        }
+        assertTrue(started)
+        assertTrue(e.inFever)
+    }
+
+    @Test fun gemLevelHasGemsOnBoard() {
+        val n = (1..30).first { Levels.goal(it) == LevelGoal.GEMS }
+        val e = GameEngine(GameMode.ADVENTURE, level = n)
+        assertTrue(e.gems.count { it } >= e.gemTarget)
+        assertTrue(e.gemTarget > 0)
+    }
+
+    @Test fun easeLowersTargetAndAddsMoves() {
+        val hard = GameEngine(GameMode.ADVENTURE, level = 10)
+        val easy = GameEngine(GameMode.ADVENTURE, level = 10, ease = 2)
+        assertTrue(easy.targetScore < hard.targetScore)
+        assertTrue(easy.moveLimit > hard.moveLimit)
+    }
 }
