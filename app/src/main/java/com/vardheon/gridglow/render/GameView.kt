@@ -60,7 +60,7 @@ class GameView(context: Context) : View(context), SensorEventListener {
     var engine: GameEngine? = null
         set(value) { field = value; resetVisuals(); invalidate() }
     var theme: GameTheme = Themes.NEON
-        set(value) { field = value; painter.clear(); rebuildShaders(); invalidate() }
+        set(value) { field = value; painter.clear(); rebuildShaders(); boardCache = null; invalidate() }
     var tiltEnabled = true
     var hapticsEnabled = true
     var paused = false
@@ -208,6 +208,7 @@ class GameView(context: Context) : View(context), SensorEventListener {
         for (i in 0 until GameEngine.TRAY) slotRects[i].set(slotW * i, h - trayH, slotW * (i + 1), h.toFloat() - 4f * d)
         painter.clear()
         rebuildShaders()
+        boardCache = null
     }
 
     private fun rebuildShaders() {
@@ -245,6 +246,7 @@ class GameView(context: Context) : View(context), SensorEventListener {
         flash = (flash - real * 2.2f).coerceAtLeast(0f)
         hintT += real
         guideT += real
+        if (rippleT >= 0f) rippleT += real
         for (i in dropT.indices) if (dropT[i] < 1f) dropT[i] = (dropT[i] + dt / 0.32f).coerceAtMost(1f)
         // Clearing blocks shatter once their stagger delay passes.
         for (b in clearing) {
@@ -434,51 +436,175 @@ class GameView(context: Context) : View(context), SensorEventListener {
         }
     }
 
-    private fun drawBoard(c: Canvas, alpha: Int, e: GameEngine?) {
-        val r = 22f * d
-        // Layered drop shadow gives the board physical depth.
-        for (i in 3 downTo 1) {
-            paint.color = Color.BLACK; paint.alpha = alpha * (30 + i * 12) / 255
-            c.drawRoundRect(boardRect.left + i * 1.5f * d, boardRect.top + i * 5f * d, boardRect.right + i * 1.5f * d, boardRect.bottom + i * 6f * d, r, r, paint)
-        }
-        paint.shader = LinearGradient(0f, boardRect.top, 0f, boardRect.bottom,
-            BlockPainter.tint(theme.board, 0.12f), BlockPainter.shade(theme.board, 0.62f), Shader.TileMode.CLAMP)
-        paint.alpha = alpha
-        c.drawRoundRect(boardRect, r, r, paint)
-        paint.shader = null
-        // Glass top sheen
-        paint.shader = LinearGradient(0f, boardRect.top, 0f, boardRect.top + boardRect.height() * 0.35f, 0x22FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
-        c.drawRoundRect(boardRect, r, r, paint)
-        paint.shader = null
+    // ---------------------------------------------------------- glass board
 
-        // Neon frame: rotating sweep, glow passes intensify with combo.
-        val combo = e?.combo ?: 0
-        val heat = (combo / 6f).coerceIn(0f, 1f)
-        val a1 = theme.accent; val a2 = if (heat > 0.5f) 0xFFFF8A3D.toInt() else theme.accent2
-        val sweep = SweepGradient(boardRect.centerX(), boardRect.centerY(), intArrayOf(a1, a2, a1, a2, a1), null)
-        val m = Matrix(); m.setRotate(time * (40f + 120f * heat), boardRect.centerX(), boardRect.centerY()); sweep.setLocalMatrix(m)
-        strokePaint.shader = sweep
-        for (i in 4 downTo 0) {
-            strokePaint.strokeWidth = (2.2f + i * (5f + 3f * heat)) * d
-            strokePaint.alpha = if (i == 0) alpha else alpha * (int(46 + 30 * heat) - i * 9).coerceAtLeast(4) / 255
-            c.drawRoundRect(boardRect, r, r, strokePaint)
-        }
-        strokePaint.shader = null
+    private var boardCache: android.graphics.Bitmap? = null
+    private var haloCache: android.graphics.Bitmap? = null
+    private val boardPath = Path()
+    private var rippleX = 0f
+    private var rippleY = 0f
+    private var rippleT = -1f
 
-        // Recessed slots with inner shadow + bottom highlight
-        val gap = cell * 0.065f
+    private fun blend(a: Int, b: Int, t: Float): Int = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
+
+    private fun hsv(h: Float, s: Float = 0.75f, v: Float = 1f): Int = Color.HSVToColor(floatArrayOf(((h % 360f) + 360f) % 360f, s, v))
+
+    /** Static glass layers (body, bevel, wells) rendered once per size/theme. */
+    private fun buildBoardCache() {
+        val w = width; val h = height
+        if (w == 0 || h == 0 || boardRect.isEmpty) return
+        boardCache?.recycle()
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val r = 26f * d
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Deep soft shadow
+        p.color = Color.BLACK; p.alpha = 120
+        p.maskFilter = android.graphics.BlurMaskFilter(22f * d, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        c.drawRoundRect(boardRect.left + 4 * d, boardRect.top + 16 * d, boardRect.right - 4 * d, boardRect.bottom + 22 * d, r, r, p)
+        p.maskFilter = null
+        // Glass body: tinted, translucent, darker toward the bottom
+        p.shader = LinearGradient(boardRect.left, boardRect.top, boardRect.right, boardRect.bottom,
+            intArrayOf(BlockPainter.withAlpha(BlockPainter.tint(theme.board, 0.25f), 200), BlockPainter.withAlpha(theme.board, 185), BlockPainter.withAlpha(BlockPainter.shade(theme.board, 0.5f), 215)),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(boardRect, r, r, p)
+        // Stained-glass tint: accent top-left blending to accent2 bottom-right
+        p.shader = LinearGradient(boardRect.left, boardRect.top, boardRect.right, boardRect.bottom,
+            BlockPainter.withAlpha(theme.accent, 70), BlockPainter.withAlpha(theme.accent2, 70), Shader.TileMode.CLAMP)
+        c.drawRoundRect(boardRect, r, r, p)
+        // Frosted inner light from the top
+        p.shader = RadialGradient(boardRect.centerX(), boardRect.top, boardRect.width() * 0.9f, 0x33FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        c.drawRoundRect(boardRect, r, r, p)
+        // Glass thickness: bright top bevel, dark bottom bevel
+        p.shader = null; p.style = Paint.Style.STROKE
+        p.strokeWidth = 3f * d
+        p.shader = LinearGradient(0f, boardRect.top, 0f, boardRect.bottom, intArrayOf(0x99FFFFFF.toInt(), 0x22FFFFFF, 0x55000000), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(RectF(boardRect).apply { inset(1.5f * d, 1.5f * d) }, r, r, p)
+        p.shader = null; p.style = Paint.Style.FILL
+        // Diagonal specular streak across the glass
+        c.save()
+        boardPath.reset(); boardPath.addRoundRect(boardRect, r, r, Path.Direction.CW); c.clipPath(boardPath)
+        p.shader = LinearGradient(boardRect.left, boardRect.top, boardRect.left + boardRect.width() * 0.5f, boardRect.top + boardRect.height() * 0.5f,
+            intArrayOf(0x00FFFFFF, 0x26FFFFFF, 0x00FFFFFF), floatArrayOf(0.35f, 0.5f, 0.65f), Shader.TileMode.CLAMP)
+        c.drawRect(boardRect, p)
+        p.shader = null
+        c.restore()
+        // Wells: recessed glass cells with inner shadow and a bottom rim light
+        val gap = cell * 0.07f
         for (rr in 0 until GameEngine.SIZE) for (cc in 0 until GameEngine.SIZE) {
             val x = cellLeft(cc) + gap; val y = cellTop(rr) + gap
             val s = cell - gap * 2
-            val rad = s * 0.2f
-            paint.color = theme.slot; paint.alpha = alpha
-            c.drawRoundRect(x, y, x + s, y + s, rad, rad, paint)
-            paint.color = Color.BLACK; paint.alpha = alpha * 70 / 255
-            c.drawRoundRect(x, y, x + s, y + s * 0.22f, rad, rad, paint)
-            paint.color = Color.WHITE; paint.alpha = alpha * 14 / 255
-            c.drawRoundRect(x + s * 0.1f, y + s * 0.82f, x + s * 0.9f, y + s, rad, rad, paint)
+            val rad = s * 0.24f
+            val checker = (rr + cc) % 2 == 0
+            val mixA = blend(theme.slot, theme.accent, 0.18f + 0.12f * cc / GameEngine.SIZE)
+            val mixB = blend(theme.slot, theme.accent2, 0.18f + 0.12f * rr / GameEngine.SIZE)
+            p.shader = LinearGradient(0f, y, 0f, y + s,
+                BlockPainter.withAlpha(BlockPainter.shade(mixA, 0.6f), 170),
+                BlockPainter.withAlpha(BlockPainter.tint(mixB, if (checker) 0.14f else 0.06f), 150), Shader.TileMode.CLAMP)
+            c.drawRoundRect(x, y, x + s, y + s, rad, rad, p)
+            p.shader = null
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1.2f * d
+            p.shader = LinearGradient(0f, y, 0f, y + s, 0x55000000, 0x30FFFFFF, Shader.TileMode.CLAMP)
+            c.drawRoundRect(x + 0.6f * d, y + 0.6f * d, x + s - 0.6f * d, y + s - 0.6f * d, rad, rad, p)
+            p.shader = null; p.style = Paint.Style.FILL
         }
+        boardCache = bmp
+
+        // Halo: a blurred rounded ring, tinted per frame with shifting colours.
+        haloCache?.recycle()
+        val hb = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ALPHA_8)
+        val hc = Canvas(hb)
+        val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 18f * d; color = Color.WHITE
+            maskFilter = android.graphics.BlurMaskFilter(24f * d, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        hc.drawRoundRect(boardRect, r, r, hp)
+        haloCache = hb
     }
+
+    private fun drawBoard(c: Canvas, alpha: Int, e: GameEngine?) {
+        if (boardCache == null || boardCache!!.width != width) buildBoardCache()
+        val r = 26f * d
+        val combo = e?.combo ?: 0
+        val heat = (combo / 6f).coerceIn(0f, 1f)
+        val hue = time * (18f + 60f * heat)
+
+        // 1) Colour-shifting halo behind the glass: wide soft strokes, fading outward
+        val haloSweep = SweepGradient(boardRect.centerX(), boardRect.centerY(),
+            intArrayOf(hsv(hue), hsv(hue + 90), hsv(hue + 180), hsv(hue + 270), hsv(hue)), null)
+        val hm = Matrix(); hm.setRotate(time * 30f, boardRect.centerX(), boardRect.centerY()); haloSweep.setLocalMatrix(hm)
+        strokePaint.shader = haloSweep
+        val glowBoost = 0.8f + 0.4f * heat + 0.15f * sin(time * 2f)
+        for (i in 16 downTo 1) {
+            val grow = i * 2.2f * d
+            strokePaint.strokeWidth = 4.5f * d
+            val f = 1f - i / 17f
+            strokePaint.alpha = (alpha * 0.26f * f * f * glowBoost).toInt().coerceIn(0, 255)
+            c.drawRoundRect(boardRect.left - grow, boardRect.top - grow, boardRect.right + grow, boardRect.bottom + grow, r + grow, r + grow, strokePaint)
+        }
+        strokePaint.shader = null
+
+        // 2) Static glass body + wells
+        paint.alpha = alpha
+        boardCache?.let { c.drawBitmap(it, 0f, 0f, paint) }
+        paint.alpha = 255
+
+        // 3) Living light inside the glass: drifting colour caustics + placement ripple
+        c.save()
+        boardPath.reset(); boardPath.addRoundRect(boardRect, r, r, Path.Direction.CW); c.clipPath(boardPath)
+        val bw = boardRect.width()
+        fun caustic(fx: Float, fy: Float, rad: Float, col: Int, a: Int) {
+            val x = boardRect.left + bw * fx; val y = boardRect.top + bw * fy
+            paint.shader = RadialGradient(x, y, rad, BlockPainter.withAlpha(col, a * alpha / 255), BlockPainter.withAlpha(col, 0), Shader.TileMode.CLAMP)
+            c.drawCircle(x, y, rad, paint)
+        }
+        caustic(0.25f + 0.18f * sin(time * 0.37f), 0.3f + 0.15f * sin(time * 0.29f + 1f), bw * 0.55f, theme.accent, 85)
+        caustic(0.75f + 0.15f * sin(time * 0.31f + 2f), 0.7f + 0.15f * sin(time * 0.41f), bw * 0.6f, theme.accent2, 80)
+        caustic(0.5f + 0.3f * sin(time * 0.23f + 4f), 0.5f + 0.3f * sin(time * 0.19f + 3f), bw * 0.4f, theme.blocks[2], 55)
+        paint.shader = null
+        if (rippleT >= 0f) {
+            val k = rippleT / 0.9f
+            if (k >= 1f) rippleT = -1f else {
+                strokePaint.shader = null
+                strokePaint.color = Color.WHITE
+                strokePaint.strokeWidth = cell * (0.9f - 0.6f * k)
+                strokePaint.alpha = ((1f - k) * 70).toInt()
+                c.drawCircle(rippleX, rippleY, bw * 1.1f * (1f - (1f - k) * (1f - k)), strokePaint)
+            }
+        }
+        c.restore()
+
+        // 4) Glowing rim: a bright core line plus soft coloured passes
+        val a1 = if (heat > 0.5f) 0xFFFF8A3D.toInt() else theme.accent
+        val sweep = SweepGradient(boardRect.centerX(), boardRect.centerY(),
+            intArrayOf(a1, hsv(hue + 120, 0.6f), theme.accent2, hsv(hue + 300, 0.6f), a1), null)
+        val m = Matrix(); m.setRotate(time * (35f + 140f * heat), boardRect.centerX(), boardRect.centerY()); sweep.setLocalMatrix(m)
+        strokePaint.shader = sweep
+        for (i in 3 downTo 0) {
+            strokePaint.strokeWidth = (2f + i * (4.5f + 3f * heat)) * d
+            strokePaint.alpha = if (i == 0) alpha else alpha * (int(42 + 34 * heat) - i * 9).coerceAtLeast(4) / 255
+            c.drawRoundRect(boardRect, r, r, strokePaint)
+        }
+        strokePaint.shader = null
+        // Moving glint travelling around the rim
+        val per = 2 * (boardRect.width() + boardRect.height())
+        val pos = (time * 0.18f % 1f) * per
+        val (gx, gy) = when {
+            pos < boardRect.width() -> boardRect.left + pos to boardRect.top
+            pos < boardRect.width() + boardRect.height() -> boardRect.right to boardRect.top + (pos - boardRect.width())
+            pos < 2 * boardRect.width() + boardRect.height() -> boardRect.right - (pos - boardRect.width() - boardRect.height()) to boardRect.bottom
+            else -> boardRect.left to boardRect.bottom - (pos - 2 * boardRect.width() - boardRect.height())
+        }
+        paint.shader = RadialGradient(gx, gy, 26f * d, intArrayOf(BlockPainter.withAlpha(Color.WHITE, alpha * 230 / 255), 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+        c.drawCircle(gx, gy, 26f * d, paint)
+        paint.shader = null
+    }
+
+    /** Light ripple through the glass from a placement. */
+    private fun ripple(x: Float, y: Float) { rippleX = x; rippleY = y; rippleT = 0f }
 
     private fun int(f: Float) = f.toInt()
 
@@ -666,11 +792,24 @@ class GameView(context: Context) : View(context), SensorEventListener {
     }
 
     private fun drawTray(c: Canvas, e: GameEngine) {
-        // Soft tray platform
-        val top = slotRects[0].top
-        paint.shader = LinearGradient(0f, top, 0f, height.toFloat(), 0x00FFFFFF, 0x14FFFFFF, Shader.TileMode.CLAMP)
-        c.drawRoundRect(8 * d, top + 6 * d, width - 8 * d, height - 2 * d, 28 * d, 28 * d, paint)
-        paint.shader = null
+        // Glass pedestals under each tray slot, lit in the piece's colour.
+        for (i in 0 until GameEngine.TRAY) {
+            val rr = slotRects[i]
+            val pr = RectF(rr.left + 8 * d, rr.top + 10 * d, rr.right - 8 * d, rr.bottom - 6 * d)
+            val pc = e.tray[i]?.let { blockColor(it.color) } ?: Color.WHITE
+            val live = e.tray[i] != null && i != dragIndex
+            paint.shader = LinearGradient(0f, pr.top, 0f, pr.bottom, 0x26FFFFFF, 0x0AFFFFFF, Shader.TileMode.CLAMP)
+            c.drawRoundRect(pr, 22 * d, 22 * d, paint)
+            if (live) {
+                paint.shader = RadialGradient(pr.centerX(), pr.bottom, pr.width() * 0.7f, BlockPainter.withAlpha(pc, 115), BlockPainter.withAlpha(pc, 0), Shader.TileMode.CLAMP)
+                c.drawRoundRect(pr, 22 * d, 22 * d, paint)
+            }
+            paint.shader = null
+            strokePaint.shader = LinearGradient(0f, pr.top, 0f, pr.bottom, 0x66FFFFFF, if (live) BlockPainter.withAlpha(pc, 140) else 0x10FFFFFF, Shader.TileMode.CLAMP)
+            strokePaint.strokeWidth = 1.2f * d; strokePaint.alpha = 255
+            c.drawRoundRect(pr, 22 * d, 22 * d, strokePaint)
+            strokePaint.shader = null
+        }
         for (i in 0 until GameEngine.TRAY) {
             val p = e.tray[i] ?: continue
             val color = if (overT >= 0f) BlockPainter.GRAY else blockColor(p.color)
@@ -798,6 +937,7 @@ class GameView(context: Context) : View(context), SensorEventListener {
             fx.dust(cellLeft(cl.c) + cell / 2, cellTop(cl.r) + cell, Color.WHITE, cell)
         }
         punch = 0.3f
+        ripple(res.placed.map { cellLeft(it.c) + cell / 2 }.average().toFloat(), res.placed.map { cellTop(it.r) + cell / 2 }.average().toFloat())
         if (res.lines == 0) return
         val center = (GameEngine.SIZE - 1) / 2f
         for ((cl, color) in res.clearedCells) {

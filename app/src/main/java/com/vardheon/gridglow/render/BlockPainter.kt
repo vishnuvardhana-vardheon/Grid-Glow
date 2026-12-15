@@ -209,6 +209,18 @@ class BlockPainter {
             intArrayOf(Color.argb(230, 255, 255, 255), Color.argb(0, 255, 255, 255)), null, Shader.TileMode.CLAMP)
         c.drawCircle(face.left + s * 0.24f, face.top + s * 0.2f, s * 0.12f, p)
 
+        // Glass reflection: a diagonal streak and coloured bounce light at the bottom.
+        c.save()
+        c.clipRect(face)
+        p.shader = LinearGradient(face.left, face.top, face.right, face.bottom,
+            intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(70, 255, 255, 255), Color.argb(0, 255, 255, 255)),
+            floatArrayOf(0.42f, 0.5f, 0.58f), Shader.TileMode.CLAMP)
+        c.drawRect(face, p)
+        c.restore()
+        p.shader = LinearGradient(0f, face.bottom - face.height() * 0.32f, 0f, face.bottom,
+            withAlpha(tint(color, 0.6f), 0), withAlpha(tint(color, 0.6f), 120), Shader.TileMode.CLAMP)
+        c.drawRoundRect(face, r * 0.8f, r * 0.8f, p)
+
         // Crisp rim.
         p.shader = null
         p.style = Paint.Style.STROKE
