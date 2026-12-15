@@ -1,3 +1,140 @@
 <resources>
-    <string name="app_name">Grid Glow</string>
+    <string name="app_name" translatable="false">Grid Glow</string>
+    <string name="tagline">Drop. Clear. Glow.</string>
+
+    <string name="notif_channel">Daily reminders</string>
+    <string name="notif_daily">Your daily reward and today\'s challenge are waiting ✨</string>
+    <string name="notif_streak">Keep your %1$d-day streak alive! Your reward is ready.</string>
+
+    <string name="play">Play</string>
+    <string name="continue_game">Continue</string>
+    <string name="mode_classic">Classic</string>
+    <string name="mode_classic_desc">Endless. Clear lines, chain combos.</string>
+    <string name="mode_blitz">Blitz</string>
+    <string name="mode_blitz_desc">120 seconds. Clears add time.</string>
+    <string name="mode_daily">Daily Challenge</string>
+    <string name="mode_daily_desc">Same pieces for everyone today.</string>
+    <string name="mode_adventure">Adventure</string>
+    <string name="mode_adventure_desc">100 levels. Earn stars.</string>
+    <string name="weekly_event">Weekly Cup</string>
+    <string name="weekly_event_desc">Best Blitz score this week wins the cup</string>
+
+    <string name="best">Best %1$s</string>
+    <string name="score">Score</string>
+    <string name="level_n">Level %1$d</string>
+    <string name="target">Target %1$s</string>
+    <string name="moves_left">Moves</string>
+    <string name="time_left">Time</string>
+    <string name="combo">Combo</string>
+    <string name="stars_total">%1$d stars</string>
+
+    <string name="leaderboard">Leaderboard</string>
+    <string name="shop">Shop</string>
+    <string name="settings">Settings</string>
+    <string name="achievements">Achievements</string>
+    <string name="stats">Stats</string>
+    <string name="play_games">Play Games</string>
+
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_in_desc">Save progress to the cloud and join leaderboards</string>
+    <string name="sign_out">Sign out</string>
+    <string name="signed_in_as">Signed in as %1$s</string>
+    <string name="sign_in_failed">Sign-in didn\'t finish. Try again.</string>
+    <string name="delete_account">Delete account</string>
+    <string name="delete_account_confirm">This permanently deletes your cloud save and leaderboard entries. Local progress on this phone is kept.</string>
+    <string name="delete">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="account_deleted">Account deleted</string>
+
+    <string name="daily_reward_title">Daily Reward</string>
+    <string name="daily_reward_day">Day %1$d</string>
+    <string name="daily_reward_desc">Come back every day. Day 7 is the jackpot!</string>
+    <string name="claim">Claim</string>
+    <string name="claim_double">Watch ad: claim x2</string>
+
+    <string name="paused">Paused</string>
+    <string name="resume">Resume</string>
+    <string name="restart">Restart</string>
+    <string name="home">Home</string>
+
+    <string name="game_over">No more moves</string>
+    <string name="times_up">Time\'s up!</string>
+    <string name="new_best">New best!</string>
+    <string name="level_complete">Level complete!</string>
+    <string name="level_failed">Out of moves</string>
+    <string name="next_level">Next level</string>
+    <string name="retry">Retry</string>
+    <string name="play_again">Play again</string>
+    <string name="coins_earned">+%1$d coins</string>
+    <string name="double_coins_ad">Watch ad: double coins</string>
+
+    <string name="revive_title">Second chance?</string>
+    <string name="revive_desc">Clear space on the board and get easy pieces.</string>
+    <string name="revive_ad">Watch ad to continue</string>
+    <string name="revive_coins">Continue for %1$d coins</string>
+    <string name="no_thanks">No thanks</string>
+
+    <string name="power_bomb">Bomb</string>
+    <string name="power_bomb_hint">Tap a cell to blast a 3×3 area</string>
+    <string name="power_rotate">Rotate</string>
+    <string name="power_rotate_hint">Tap a piece to rotate it</string>
+    <string name="power_shuffle">Shuffle</string>
+    <string name="buy_for">Buy for %1$d</string>
+    <string name="not_enough_coins">Not enough coins</string>
+    <string name="watch_ad_coins">Watch ad: +%1$d coins</string>
+    <string name="ad_not_ready">No ad available right now. Try again soon.</string>
+
+    <string name="themes">Themes</string>
+    <string name="power_ups">Power-ups</string>
+    <string name="coin_packs">Coins &amp; offers</string>
+    <string name="free_coins">Free coins</string>
+    <string name="owned">Owned</string>
+    <string name="equip">Equip</string>
+    <string name="equipped">Equipped</string>
+    <string name="remove_ads">Remove Ads</string>
+    <string name="remove_ads_desc">No banners or between-game ads, forever</string>
+    <string name="starter_desc">1,200 coins + 3 bombs. One time only!</string>
+    <string name="pack_coins">%1$d coins</string>
+    <string name="pack_bonus">+%1$d bombs</string>
+    <string name="restore_purchases">Restore purchases</string>
+    <string name="store_unavailable">Store unavailable</string>
+    <string name="thanks_purchase">Thank you! Your purchase has been added.</string>
+    <string name="in_stock">You have %1$d</string>
+
+    <string name="sound">Sound effects</string>
+    <string name="music">Music</string>
+    <string name="haptics">Vibration</string>
+    <string name="tilt_3d">3D tilt effect</string>
+    <string name="reminders">Daily reminders</string>
+    <string name="language">Language</string>
+    <string name="language_system">System default</string>
+    <string name="privacy_policy">Privacy policy</string>
+    <string name="privacy_options">Ad privacy choices</string>
+    <string name="how_to_play">How to play</string>
+    <string name="version">Version %1$s</string>
+    <string name="account">Account</string>
+    <string name="general">General</string>
+
+    <string name="tutorial_1">Drag pieces from the tray onto the board.</string>
+    <string name="tutorial_2">Fill a full row or column to clear it. Clear several at once for big points.</string>
+    <string name="tutorial_3">Keep clearing on consecutive moves to build a combo. The game ends when no piece fits.</string>
+    <string name="got_it">Got it!</string>
+    <string name="next">Next</string>
+
+    <string name="lb_classic">Classic</string>
+    <string name="lb_blitz">Blitz</string>
+    <string name="lb_daily">Today</string>
+    <string name="lb_weekly">Weekly Cup</string>
+    <string name="lb_offline">Leaderboards need an internet connection and sign-in.</string>
+    <string name="lb_empty">No scores yet. Be the first!</string>
+    <string name="you">You</string>
+
+    <string name="games_played">Games played</string>
+    <string name="lines_cleared">Lines cleared</string>
+    <string name="best_combo">Best combo</string>
+    <string name="total_score">Total score</string>
+    <string name="all_clears">Perfect clears</string>
+    <string name="achievement_unlocked">Achievement: %1$s</string>
+    <string name="locked">Locked</string>
+    <string name="streak_days">%1$d-day streak</string>
 </resources>

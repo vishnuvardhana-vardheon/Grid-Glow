@@ -9,11 +9,17 @@ import kotlin.random.Random
 enum class GameMode(val id: String, val title: String, val subtitle: String) {
     CLASSIC("classic", "Classic", "Endless. Clear lines, chain combos."),
     BLITZ("blitz", "Blitz", "120 seconds. Clears add time."),
-    DAILY("daily", "Daily Challenge", "Same pieces for everyone today.");
+    DAILY("daily", "Daily Challenge", "Same pieces for everyone today."),
+    ADVENTURE("adventure", "Adventure", "Beat each level's target score.");
 
     companion object {
         fun from(id: String) = entries.firstOrNull { it.id == id } ?: CLASSIC
         fun todayKey(): String = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+        fun weekKey(): String {
+            val d = LocalDate.now()
+            val wf = java.time.temporal.WeekFields.ISO
+            return "%dW%02d".format(d.get(wf.weekBasedYear()), d.get(wf.weekOfWeekBasedYear()))
+        }
     }
 }
 
@@ -41,6 +47,8 @@ data class PlaceResult(
 class GameEngine(
     val mode: GameMode,
     seed: Long = Random.nextLong(),
+    /** Adventure level number (1-based); 0 for other modes. */
+    val level: Int = 0,
 ) {
     companion object {
         const val SIZE = 8
@@ -52,7 +60,7 @@ class GameEngine(
 
         fun restore(json: String): GameEngine {
             val o = JSONObject(json)
-            val e = GameEngine(GameMode.from(o.getString("mode")), o.getLong("seed"))
+            val e = GameEngine(GameMode.from(o.getString("mode")), o.getLong("seed"), o.optInt("level", 0))
             val b = o.getJSONArray("board")
             for (i in 0 until SIZE * SIZE) e.board[i] = b.getInt(i)
             val t = o.getJSONArray("tray")
@@ -65,6 +73,7 @@ class GameEngine(
             e.maxCombo = o.optInt("maxCombo", e.combo)
             e.timeLeft = o.optDouble("time", BLITZ_SECONDS.toDouble()).toFloat()
             e.revived = o.optBoolean("revived")
+            e.moveLimit = o.optInt("moveLimit", e.moveLimit)
             e.powers[PowerUp.BOMB] = o.optInt("pBomb", 1)
             e.powers[PowerUp.ROTATE] = o.optInt("pRot", 1)
             e.powers[PowerUp.SHUFFLE] = o.optInt("pShuf", 1)
@@ -88,7 +97,24 @@ class GameEngine(
     var revived = false; private set
     val powers = mutableMapOf(PowerUp.BOMB to 1, PowerUp.ROTATE to 1, PowerUp.SHUFFLE to 1)
 
-    init { refillTray() }
+    /** Adventure goal; 0 when not in adventure. */
+    val targetScore: Int = if (level > 0) Levels.target(level) else 0
+    var moveLimit: Int = if (level > 0) Levels.moves(level) else 0
+        private set
+
+    init {
+        if (level > 0) Levels.prefill(level, board)
+        refillTray()
+    }
+
+    fun movesLeft() = if (moveLimit > 0) (moveLimit - moves).coerceAtLeast(0) else Int.MAX_VALUE
+    fun isLevelWon() = level > 0 && score >= targetScore
+    fun isOutOfMoves() = level > 0 && moves >= moveLimit && score < targetScore
+    fun stars(): Int = if (!isLevelWon()) 0 else when {
+        moves <= moveLimit * 0.55f -> 3
+        moves <= moveLimit * 0.8f -> 2
+        else -> 1
+    }
 
     fun cell(r: Int, c: Int) = board[r * SIZE + c]
     fun filledCount() = board.count { it != 0 }
@@ -208,6 +234,7 @@ class GameEngine(
         }
         for (rr in br until br + 4) for (cc in bc until bc + 4) board[rr * SIZE + cc] = 0
         if (mode == GameMode.BLITZ) timeLeft = maxOf(timeLeft, 30f)
+        if (level > 0) moveLimit = maxOf(moveLimit, moves) + 6
         refillTray(mercy = true)
     }
 
@@ -262,13 +289,43 @@ class GameEngine(
         seedValue = rng.nextLong()
         rng = Random(seedValue)
         return JSONObject().apply {
-            put("mode", mode.id); put("seed", seedValue)
+            put("mode", mode.id); put("seed", seedValue); put("level", level)
             put("board", JSONArray(board.toList()))
             put("tray", JSONArray(tray.map { it?.encode() ?: "" }))
             put("score", score); put("combo", combo); put("msc", movesSinceClear)
             put("lines", lines); put("moves", moves); put("maxCombo", maxCombo)
-            put("time", timeLeft.toDouble()); put("revived", revived)
+            put("time", timeLeft.toDouble()); put("revived", revived); put("moveLimit", moveLimit)
             put("pBomb", powers[PowerUp.BOMB]); put("pRot", powers[PowerUp.ROTATE]); put("pShuf", powers[PowerUp.SHUFFLE])
         }.toString()
+    }
+}
+
+/** Procedural adventure levels: rising targets, tighter move budgets, pre-filled obstacles. */
+object Levels {
+    const val COUNT = 100
+
+    fun target(n: Int): Int = 250 + n * 120 + (n / 10) * 400
+    fun moves(n: Int): Int = (28 + n / 4).coerceAtMost(55)
+
+    fun prefill(n: Int, board: IntArray) {
+        val size = GameEngine.SIZE
+        val rnd = Random(n * 104729L + 7L)
+        val cells = ((n / 3) + 4).coerceAtMost(22)
+        val symmetric = n % 2 == 0
+        var placed = 0
+        var guard = 0
+        while (placed < cells && guard++ < 500) {
+            val r = rnd.nextInt(size); val c = rnd.nextInt(size)
+            val color = rnd.nextInt(7) + 1
+            val targets = if (symmetric) listOf(r to c, r to size - 1 - c) else listOf(r to c)
+            for ((rr, cc) in targets) {
+                if (board[rr * size + cc] != 0) continue
+                board[rr * size + cc] = color
+                // Never start with a full line.
+                val rowFull = (0 until size).all { board[rr * size + it] != 0 }
+                val colFull = (0 until size).all { board[it * size + cc] != 0 }
+                if (rowFull || colFull) board[rr * size + cc] = 0 else placed++
+            }
+        }
     }
 }

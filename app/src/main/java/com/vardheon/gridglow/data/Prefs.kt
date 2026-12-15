@@ -56,5 +56,51 @@ class Prefs(context: Context) {
     fun savedGame(): String? = sp.getString("saved_game", null)
     fun saveGame(json: String?) = sp.edit { if (json == null) remove("saved_game") else putString("saved_game", json) }
 
+    // Economy
+    var coins: Int
+        get() = sp.getInt("coins", 150); set(v) = sp.edit { putInt("coins", v.coerceAtLeast(0)) }
+    var adsRemoved: Boolean
+        get() = sp.getBoolean("ads_removed", false); set(v) = sp.edit { putBoolean("ads_removed", v) }
+    fun ownsTheme(id: String) = id == "neon" || sp.getBoolean("theme_$id", false)
+    fun grantTheme(id: String) = sp.edit { putBoolean("theme_$id", true) }
+    fun ownedThemes(): Set<String> = sp.all.keys.filter { it.startsWith("theme_") && sp.getBoolean(it, false) }.map { it.removePrefix("theme_") }.toSet() + "neon"
+    var stockBomb: Int
+        get() = sp.getInt("stock_bomb", 2); set(v) = sp.edit { putInt("stock_bomb", v.coerceAtLeast(0)) }
+    var stockRotate: Int
+        get() = sp.getInt("stock_rotate", 2); set(v) = sp.edit { putInt("stock_rotate", v.coerceAtLeast(0)) }
+    var stockShuffle: Int
+        get() = sp.getInt("stock_shuffle", 2); set(v) = sp.edit { putInt("stock_shuffle", v.coerceAtLeast(0)) }
+
+    // Daily login rewards
+    var lastLoginDay: String
+        get() = sp.getString("login_day", "")!!; set(v) = sp.edit { putString("login_day", v) }
+    var loginStreak: Int
+        get() = sp.getInt("login_streak", 0); set(v) = sp.edit { putInt("login_streak", v) }
+    var lastFreeSpinDay: String
+        get() = sp.getString("spin_day", "")!!; set(v) = sp.edit { putString("spin_day", v) }
+
+    // Adventure
+    fun levelStars(n: Int) = sp.getInt("lvl_$n", 0)
+    fun setLevelStars(n: Int, s: Int) { if (s > levelStars(n)) sp.edit { putInt("lvl_$n", s) } }
+    fun unlockedLevel(): Int { var n = 1; while (levelStars(n) > 0) n++; return n }
+    fun totalStars(): Int = (1..200).sumOf { levelStars(it) }
+
+    // Weekly event
+    var weeklyKey: String
+        get() = sp.getString("weekly_key", "")!!; set(v) = sp.edit { putString("weekly_key", v) }
+    var weeklyBest: Int
+        get() = sp.getInt("weekly_best", 0); set(v) = sp.edit { putInt("weekly_best", v) }
+
+    var gamesSinceInterstitial: Int
+        get() = sp.getInt("since_ad", 0); set(v) = sp.edit { putInt("since_ad", v) }
+    var lastInterstitialAt: Long
+        get() = sp.getLong("last_ad_at", 0L); set(v) = sp.edit { putLong("last_ad_at", v) }
+    var notificationsAsked: Boolean
+        get() = sp.getBoolean("notif_asked", false); set(v) = sp.edit { putBoolean("notif_asked", v) }
+    var reminders: Boolean
+        get() = sp.getBoolean("reminders", true); set(v) = sp.edit { putBoolean("reminders", v) }
+    var language: String
+        get() = sp.getString("lang", "")!!; set(v) = sp.edit { putString("lang", v) }
+
     fun highestBest(): Int = GameMode.entries.maxOf { best(it) }
 }

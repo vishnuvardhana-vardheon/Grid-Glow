@@ -4,6 +4,7 @@ package com.vardheon.gridglow.render
 data class GameTheme(
     val id: String,
     val name: String,
+    /** Kept for reference; actual coin price comes from Economy.themePrice. */
     val unlockScore: Int,
     val bgTop: Int,
     val bgBottom: Int,
@@ -44,6 +45,21 @@ object Themes {
             0xFFFFFFFF.toInt(), 0xFFA8D0FF.toInt(), 0xFFC8FFE0.toInt()),
     )
 
-    val all = listOf(NEON, AURORA, SUNSET, FROST)
+    val CANDY = GameTheme(
+        "candy", "Candy Pop", 1200,
+        0xFF3B1450.toInt(), 0xFF1A0626.toInt(), 0xFF4A1C63.toInt(), 0xFF5C2678.toInt(),
+        0xFFFF8AD8.toInt(), 0xFF8AF0FF.toInt(),
+        intArrayOf(0xFFFF8AD8.toInt(), 0xFF8AF0FF.toInt(), 0xFFFFE38A.toInt(), 0xFFB18AFF.toInt(),
+            0xFF8AFFB8.toInt(), 0xFFFFA58A.toInt(), 0xFFFFFFFF.toInt()),
+    )
+    val EMERALD = GameTheme(
+        "emerald", "Emerald Vault", 1500,
+        0xFF062A1E.toInt(), 0xFF02110B.toInt(), 0xFF0B3A2A.toInt(), 0xFF114A36.toInt(),
+        0xFF3DFFA0.toInt(), 0xFFFFD45C.toInt(),
+        intArrayOf(0xFF3DFFA0.toInt(), 0xFFFFD45C.toInt(), 0xFF5CE1FF.toInt(), 0xFFA6FF5C.toInt(),
+            0xFFFF8F5C.toInt(), 0xFFD15CFF.toInt(), 0xFF5CFFE7.toInt()),
+    )
+
+    val all = listOf(NEON, AURORA, SUNSET, CANDY, EMERALD, FROST)
     fun byId(id: String) = all.firstOrNull { it.id == id } ?: NEON
 }
