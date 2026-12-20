@@ -97,6 +97,20 @@ jobs:
           path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: ignore
 
+      # Uploads the bundle to Play internal testing. Needs PLAY_SERVICE_ACCOUNT_JSON (service account invited in
+      # Play Console with "Release apps to testing tracks"). Draft status until the app's store setup is complete.
+      - name: Upload to Play internal testing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.vardheon.gridglow
+          releaseFiles: dist/*.aab
+          track: internal
+          status: draft
+          mappingFile: app/build/outputs/mapping/release/mapping.txt
+
       # A rolling "Latest build" release with direct download links (replaced on every push to main).
       - name: Publish "Latest build" release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
