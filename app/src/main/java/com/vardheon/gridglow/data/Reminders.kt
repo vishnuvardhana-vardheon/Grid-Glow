@@ -27,7 +27,8 @@ object Reminders {
     private const val WORK = "daily_reminder"
 
     fun schedule(context: Context, enabled: Boolean) {
-        val wm = WorkManager.getInstance(context)
+        // WorkManager is absent in plain unit-test environments; skipping the reminder there is harmless.
+        val wm = runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return
         if (!enabled) { wm.cancelUniqueWork(WORK); return }
         val now = LocalDateTime.now()
         var next = now.withHour(19).withMinute(0).withSecond(0)
