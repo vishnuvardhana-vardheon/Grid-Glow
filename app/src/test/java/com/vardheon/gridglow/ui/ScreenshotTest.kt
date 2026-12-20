@@ -49,7 +49,7 @@ class ScreenshotTest {
         val e = GameEngine(GameMode.CLASSIC, 42L)
         var placed = 0
         var guard = 0
-        while (placed < 11 && guard++ < 200) {
+        while (placed < 10 && guard++ < 200) {
             if (e.tray.all { it == null }) e.refillTray()
             var done = false
             loop@ for (i in e.tray.indices) {
@@ -62,6 +62,7 @@ class ScreenshotTest {
             }
             if (!done) break
         }
+        if (e.tray.all { it == null }) e.refillTray()
         app.prefs.saveGame(e.save())
     }
 
