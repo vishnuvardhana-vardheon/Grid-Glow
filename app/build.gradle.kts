@@ -90,6 +90,18 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            // -Pscreenshots renders the main screens to app/build/screenshots (ScreenshotTest).
+            if (project.hasProperty("screenshots")) {
+                test.systemProperty("screenshots", "true")
+                test.systemProperty("screenshotDir", layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
+            }
+            // Keep the normal unit-test run fast: screenshot rendering only runs on request.
+            if (!project.hasProperty("screenshots")) test.exclude("**/ScreenshotTest*")
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -159,5 +171,10 @@ dependencies {
     implementation("com.google.android.play:review-ktx:2.0.2")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("org.json:json:20240303")
 }

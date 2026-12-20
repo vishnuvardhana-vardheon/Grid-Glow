@@ -1,0 +1,26 @@
+name: Store screenshots
+
+# Renders the real app screens to PNGs for the Play listing. Run on demand: Actions -> Store screenshots -> Run workflow.
+on: workflow_dispatch
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Render screenshots
+        run: ./gradlew --no-daemon :app:testDebugUnitTest -Pscreenshots --tests '*ScreenshotTest*' --continue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-screenshots
+          path: |
+            app/build/screenshots/*.png
+            app/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: warn
