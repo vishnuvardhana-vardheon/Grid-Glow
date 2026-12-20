@@ -68,7 +68,6 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
             manifestPlaceholders["admobAppId"] = testAppId
             buildConfigField("String", "AD_BANNER_ID", "\"$testBanner\"")
             buildConfigField("String", "AD_INTERSTITIAL_ID", "\"$testInterstitial\"")
