@@ -33,4 +33,4 @@ The game is not directed at children under 13. If you believe a child has provid
 
 ## Contact
 
-Vardheon. Email: **[add your support email here]**
+Vardheon. Email: **vishnuvardhana.rmr@gmail.com**
