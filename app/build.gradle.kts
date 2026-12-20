@@ -104,6 +104,14 @@ kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
+// In CI a release build without the upload key would be debug-signed and rejected by Play: fail instead.
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any { it.project == project && (it.name == "bundleRelease" || it.name == "assembleRelease") }
+    if (wantsRelease && !hasReleaseKey && System.getenv("CI") == "true") {
+        throw GradleException("Release build needs the upload keystore (KEYSTORE_BASE64 / KEYSTORE_PASSWORD secrets).")
+    }
+}
+
 if (!hasReleaseKey) {
     logger.warn("GridGlow: no upload keystore configured, release build is signed with the debug key (not uploadable to Play).")
 }

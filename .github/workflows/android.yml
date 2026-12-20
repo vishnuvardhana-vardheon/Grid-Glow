@@ -11,6 +11,9 @@ concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -93,3 +96,15 @@ jobs:
           name: mapping-${{ github.run_number }}
           path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: ignore
+
+      # A rolling "Latest build" release with direct download links (replaced on every push to main).
+      - name: Publish "Latest build" release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest-build --cleanup-tag --yes || true
+          gh release create latest-build dist/* \
+            --title "Latest build (versionCode ${VERSION_CODE})" \
+            --notes "Built from ${GITHUB_SHA::7}. Upload the .aab to Play Console; install the .apk on a phone." \
+            --target "$GITHUB_SHA" --latest
