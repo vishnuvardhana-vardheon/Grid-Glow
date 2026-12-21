@@ -158,7 +158,7 @@ dependencies {
     implementation("com.google.firebase:firebase-crashlytics")
 
     // Play Billing (coins, remove ads), Play Games, background reminders
-    implementation("com.android.billingclient:billing-ktx:7.1.1")
+    implementation("com.android.billingclient:billing-ktx:8.3.0")
     implementation("com.google.android.gms:play-services-games-v2:21.0.0")
     implementation("androidx.work:work-runtime-ktx:2.10.2")
 
