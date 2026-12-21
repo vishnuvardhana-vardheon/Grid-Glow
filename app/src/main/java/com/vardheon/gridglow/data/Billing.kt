@@ -69,7 +69,8 @@ class Billing(context: Context, private val prefs: Prefs, private val onGranted:
         val params = QueryProductDetailsParams.newBuilder().setProductList(Catalog.items.map {
             QueryProductDetailsParams.Product.newBuilder().setProductId(it.id).setProductType(BillingClient.ProductType.INAPP).build()
         }).build()
-        client.queryProductDetailsAsync(params) { r, list ->
+        client.queryProductDetailsAsync(params) { r, result ->
+            val list = result.productDetailsList
             if (r.responseCode != BillingClient.BillingResponseCode.OK) return@queryProductDetailsAsync
             list.forEach { details[it.productId] = it }
             _prices.value = list.associate { it.productId to (it.oneTimePurchaseOfferDetails?.formattedPrice ?: "") }
