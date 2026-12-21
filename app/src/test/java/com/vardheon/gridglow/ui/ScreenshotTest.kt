@@ -72,7 +72,12 @@ class ScreenshotTest {
         rule.mainClock.autoAdvance = false
         rule.setContent { GridGlowTheme { content() } }
         var t = 0L
-        while (t < waitMs) { rule.mainClock.advanceTimeBy(250); t += 250 }
+        while (t < waitMs) {
+            // Advance both clocks: Compose animations and the View/Choreographer animators GameView uses.
+            rule.mainClock.advanceTimeBy(250)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(250, java.util.concurrent.TimeUnit.MILLISECONDS)
+            t += 250
+        }
         var bmp: Bitmap? = null
         rule.runOnIdle {
             val root = rule.onRoot().fetchSemanticsNode().root as ViewRootForTest
